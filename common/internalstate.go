@@ -32,8 +32,19 @@ type InternalStateColumn struct {
 	Updated    time.Time `json:"updated" ts_doc:"Timestamp of the last update to this column."`
 }
 
+// P2MRPaymentInfo reports Syscoin payment rules for the block after the reported tip.
+type P2MRPaymentInfo struct {
+	GenesisHash            string  `json:"genesisHash" ts_doc:"Genesis hash of the Syscoin network."`
+	NextBlockHeight        int     `json:"nextBlockHeight" ts_doc:"Height at which the payment rules apply."`
+	PreparationActive      bool    `json:"preparationActive" ts_doc:"Whether P2MR payment spends are active for this next block."`
+	BridgeActivationHeight *uint32 `json:"bridgeActivationHeight,omitempty" ts_doc:"Syscoin bridge fork height, or zero when disabled."`
+	NEVMStartHeight        *uint32 `json:"nevmStartHeight,omitempty" ts_doc:"Syscoin height corresponding to NEVM execution block one."`
+	BridgeRequiresP2MR     *bool   `json:"bridgeRequiresP2MR,omitempty" ts_doc:"Whether the next block requires P2MR for Syscoin bridge payments."`
+}
+
 // BackendInfo is used to get information about blockchain
 type BackendInfo struct {
+	P2MR *P2MRPaymentInfo `json:"p2mr,omitempty" ts_doc:"Next-block P2MR payment rules reported by Syscoin Core."`
 	// served to clients on /api/ and /, so producers store it with URLs redacted (RedactURLs)
 	BackendError     string      `json:"error,omitempty" ts_doc:"Error message if something went wrong in the backend."`
 	Chain            string      `json:"chain,omitempty" ts_doc:"Name of the chain - e.g. 'main'."`

@@ -599,7 +599,23 @@ export interface BlockRaw {
     /** Hex-encoded block data. */
     hex: string;
 }
+export interface P2MRPaymentInfo {
+    /** Genesis hash of the Syscoin network. */
+    genesisHash: string;
+    /** Height at which the payment rules apply. */
+    nextBlockHeight: number;
+    /** Whether P2MR payment spends are active for this next block. */
+    preparationActive: boolean;
+    /** Syscoin bridge fork height, or zero when disabled. */
+    bridgeActivationHeight?: number;
+    /** Syscoin height corresponding to NEVM execution block one. */
+    nevmStartHeight?: number;
+    /** Whether the next block requires P2MR for Syscoin bridge payments. */
+    bridgeRequiresP2MR?: boolean;
+}
 export interface BackendInfo {
+    /** Next-block P2MR payment rules reported by Syscoin Core. */
+    p2mr?: P2MRPaymentInfo;
     /** Error message if something went wrong in the backend. */
     error?: string;
     /** Name of the chain - e.g. 'main'. */
