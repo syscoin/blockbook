@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/golang/glog"
@@ -91,7 +92,7 @@ type PublicServer struct {
 	is                  *common.InternalState
 	fiatRates           *fiat.FiatRates
 	useSatsAmountFormat bool
-	isFullInterface     bool
+	isFullInterface     atomic.Bool
 }
 
 // SYSCOIN
@@ -276,6 +277,9 @@ func (s *PublicServer) ConnectFullPublicInterface() {
 	serveMux.HandleFunc(path+"api/v2/block-filters/", s.jsonHandler(s.apiBlockFilters, apiV2))
 	serveMux.HandleFunc(path+"api/v2/tx-specific/", s.jsonHandler(s.apiTxSpecific, apiV2))
 	serveMux.HandleFunc(path+"api/v2/tx/", s.jsonHandler(s.apiTx, apiV2))
+	if s.chainParser.GetChainType() == bchain.ChainBitcoinType {
+		serveMux.HandleFunc(path+"api/v2/rawtxs", s.jsonHandler(s.apiRawTxBatch, apiV2))
+	}
 	serveMux.HandleFunc(path+"api/v2/address/", s.jsonHandler(s.apiAddress, apiV2))
 	if isSyscoinShortcut(s.is.CoinShortcut) {
 		serveMux.HandleFunc(path+"api/v2/asset/", s.jsonHandler(s.apiAsset, apiV2))             // SYSCOIN
@@ -296,12 +300,12 @@ func (s *PublicServer) ConnectFullPublicInterface() {
 	serveMux.HandleFunc(path+"api/v2/tickers-list/", s.jsonHandler(s.apiAvailableVsCurrencies, apiV2))
 	// websocket interface
 	serveMux.Handle(path+"websocket", s.websocket.GetHandler())
-	s.isFullInterface = true
+	s.isFullInterface.Store(true)
 }
 
 // IsFullInterface reports whether full public functionality is already enabled.
 func (s *PublicServer) IsFullInterface() bool {
-	return s.isFullInterface
+	return s.isFullInterface.Load()
 }
 
 // Close closes the server
@@ -1452,7 +1456,7 @@ func (s *PublicServer) explorerBlock(w http.ResponseWriter, r *http.Request) (tp
 }
 
 func (s *PublicServer) explorerIndex(w http.ResponseWriter, r *http.Request) (tpl, *TemplateData, error) {
-	if !s.isFullInterface && r.URL.Path != "/" {
+	if !s.isFullInterface.Load() && r.URL.Path != "/" {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		w.Write([]byte("Service unavailable"))
 		return noTpl, nil, nil
@@ -1650,11 +1654,15 @@ func getPagingRange(page int, total int) ([]int, int, int) {
 }
 
 func (s *PublicServer) apiIndex(r *http.Request, apiVersion int) (interface{}, error) {
-	if !s.isFullInterface && r.URL.Path != "/api/" {
+	if !s.isFullInterface.Load() && r.URL.Path != "/api/" {
 		return nil, api.NewAPIError("Service unavailable", false)
 	}
 	s.metrics.ExplorerViews.With(common.Labels{"action": "api-index"}).Inc()
-	return s.api.GetSystemInfo(false)
+	info, err := s.api.GetSystemInfo(false)
+	if err == nil {
+		info.Blockbook.RawTxBatch = s.isFullInterface.Load() && s.chainParser.GetChainType() == bchain.ChainBitcoinType
+	}
+	return info, err
 }
 
 func (s *PublicServer) apiBlockIndex(r *http.Request, apiVersion int) (interface{}, error) {
