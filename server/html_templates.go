@@ -120,6 +120,7 @@ func (s *htmlTemplates[TD]) jsonHandler(handler func(r *http.Request, apiVersion
 		}
 		data, err = handler(r, apiVersion)
 		if err != nil || data == nil {
+			// SYSCOIN: Preserve the batch endpoint's public status and allowed method.
 			if e, ok := err.(*publicHTTPError); ok {
 				if e.allow != "" {
 					w.Header().Set("Allow", e.allow)

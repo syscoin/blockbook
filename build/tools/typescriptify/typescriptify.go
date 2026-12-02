@@ -42,6 +42,7 @@ var apiTypes = []interface{}{
 	// API - REST and Websocket
 	api.APIError{},
 	api.Tx{},
+	// SYSCOIN: Export the raw transaction batch types to API clients.
 	api.RawTxBatchRequest{},
 	api.RawTxBatchResponse{},
 	api.FeeStats{},

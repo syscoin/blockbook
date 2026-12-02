@@ -307,6 +307,7 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  # SYSCOIN: Bounded raw transaction endpoint.
   /api/v2/rawtxs:
     post:
       tags: [Transactions]
@@ -2153,6 +2154,7 @@ components:
           type: string
         payload: {}
 
+    # SYSCOIN: Raw transaction batch request and response schemas.
     RawTxBatchRequest:
       type: object
       required: [txids]
@@ -2722,6 +2724,7 @@ components:
       properties:
         coin:
           type: string
+        # SYSCOIN: Capability advertised by the public API index.
         rawTxBatch:
           type: boolean
           description: Supports POST /api/v2/rawtxs for bounded raw transaction reads.

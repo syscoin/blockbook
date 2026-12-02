@@ -19,7 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync/atomic" // SYSCOIN
 	"time"
 
 	"github.com/golang/glog"
@@ -92,7 +92,7 @@ type PublicServer struct {
 	is                  *common.InternalState
 	fiatRates           *fiat.FiatRates
 	useSatsAmountFormat bool
-	isFullInterface     atomic.Bool
+	isFullInterface     atomic.Bool // SYSCOIN: Publish route readiness to concurrent readers.
 }
 
 // SYSCOIN
@@ -277,6 +277,7 @@ func (s *PublicServer) ConnectFullPublicInterface() {
 	serveMux.HandleFunc(path+"api/v2/block-filters/", s.jsonHandler(s.apiBlockFilters, apiV2))
 	serveMux.HandleFunc(path+"api/v2/tx-specific/", s.jsonHandler(s.apiTxSpecific, apiV2))
 	serveMux.HandleFunc(path+"api/v2/tx/", s.jsonHandler(s.apiTx, apiV2))
+	// SYSCOIN: Offer raw transaction batching on UTXO chains.
 	if s.chainParser.GetChainType() == bchain.ChainBitcoinType {
 		serveMux.HandleFunc(path+"api/v2/rawtxs", s.jsonHandler(s.apiRawTxBatch, apiV2))
 	}
@@ -300,12 +301,12 @@ func (s *PublicServer) ConnectFullPublicInterface() {
 	serveMux.HandleFunc(path+"api/v2/tickers-list/", s.jsonHandler(s.apiAvailableVsCurrencies, apiV2))
 	// websocket interface
 	serveMux.Handle(path+"websocket", s.websocket.GetHandler())
-	s.isFullInterface.Store(true)
+	s.isFullInterface.Store(true) // SYSCOIN
 }
 
 // IsFullInterface reports whether full public functionality is already enabled.
 func (s *PublicServer) IsFullInterface() bool {
-	return s.isFullInterface.Load()
+	return s.isFullInterface.Load() // SYSCOIN
 }
 
 // Close closes the server
@@ -1456,7 +1457,7 @@ func (s *PublicServer) explorerBlock(w http.ResponseWriter, r *http.Request) (tp
 }
 
 func (s *PublicServer) explorerIndex(w http.ResponseWriter, r *http.Request) (tpl, *TemplateData, error) {
-	if !s.isFullInterface.Load() && r.URL.Path != "/" {
+	if !s.isFullInterface.Load() && r.URL.Path != "/" { // SYSCOIN
 		w.WriteHeader(http.StatusServiceUnavailable)
 		w.Write([]byte("Service unavailable"))
 		return noTpl, nil, nil
@@ -1654,10 +1655,11 @@ func getPagingRange(page int, total int) ([]int, int, int) {
 }
 
 func (s *PublicServer) apiIndex(r *http.Request, apiVersion int) (interface{}, error) {
-	if !s.isFullInterface.Load() && r.URL.Path != "/api/" {
+	if !s.isFullInterface.Load() && r.URL.Path != "/api/" { // SYSCOIN
 		return nil, api.NewAPIError("Service unavailable", false)
 	}
 	s.metrics.ExplorerViews.With(common.Labels{"action": "api-index"}).Inc()
+	// SYSCOIN: Advertise batching only when the route is available.
 	info, err := s.api.GetSystemInfo(false)
 	if err == nil {
 		info.Blockbook.RawTxBatch = s.isFullInterface.Load() && s.chainParser.GetChainType() == bchain.ChainBitcoinType

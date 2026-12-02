@@ -62,6 +62,7 @@ const _EthereumSpecific: Compat<Bb.EthereumSpecific, Schemas["EthereumSpecific"]
 const _TxChainExtraData: Compat<Bb.TxChainExtraData, Schemas["TxChainExtraData"], "TxChainExtraData"> = true;
 const _AccountChainExtraData: Compat<Bb.AccountChainExtraData, Schemas["AccountChainExtraData"], "AccountChainExtraData"> = true;
 
+// SYSCOIN: Keep the batch types compatible with the published OpenAPI schemas.
 const _RawTxBatchRequest: Compat<Bb.RawTxBatchRequest, Schemas["RawTxBatchRequest"], "RawTxBatchRequest"> = true;
 const _RawTx: Compat<Bb.RawTx, Schemas["RawTx"], "RawTx"> = true;
 const _RawTxBatchResponse: Compat<Bb.RawTxBatchResponse, Schemas["RawTxBatchResponse"], "RawTxBatchResponse"> = true;

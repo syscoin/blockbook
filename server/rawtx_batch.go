@@ -1,5 +1,7 @@
 package server
 
+// SYSCOIN: Bounded batch reads through the public UTXO transaction cache.
+
 import (
 	"encoding/json"
 	"errors"

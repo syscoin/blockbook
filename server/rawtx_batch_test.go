@@ -2,6 +2,8 @@
 
 package server
 
+// SYSCOIN: Coverage for the bounded raw transaction endpoint.
+
 import (
 	"bytes"
 	"context"
