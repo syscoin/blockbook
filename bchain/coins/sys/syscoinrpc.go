@@ -2,11 +2,13 @@ package syscoin
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 
 	"github.com/golang/glog"
 	"github.com/trezor/blockbook/bchain"
 	"github.com/trezor/blockbook/bchain/coins/btc"
+	"github.com/trezor/blockbook/common"
 )
 
 // SyscoinRPC is an interface to JSON-RPC bitcoind service
@@ -30,6 +32,27 @@ func NewSyscoinRPC(config json.RawMessage, pushHandler func(notificationType bch
 	s.ChainConfig.SupportsEstimateFee = false
 
 	return s, nil
+}
+
+func (b *SyscoinRPC) GetChainInfo() (*bchain.ChainInfo, error) {
+	return b.BitcoinRPC.GetChainInfoWithExtras(attachP2MRPaymentInfo)
+}
+
+func attachP2MRPaymentInfo(info *bchain.ChainInfo, response *btc.ResGetBlockChainInfo) {
+	var payment struct {
+		GenesisHash       string `json:"genesisHash"`
+		NextBlockHeight   int    `json:"nextBlockHeight"`
+		PreparationActive *bool  `json:"preparationActive"`
+	}
+	if json.Unmarshal(response.Result.P2MR, &payment) != nil || payment.PreparationActive == nil ||
+		payment.NextBlockHeight <= 0 || payment.NextBlockHeight-1 != info.Blocks {
+		return
+	}
+	hash, err := hex.DecodeString(payment.GenesisHash)
+	if err != nil || len(hash) != 32 {
+		return
+	}
+	info.P2MR = &common.P2MRPaymentInfo{GenesisHash: payment.GenesisHash, NextBlockHeight: payment.NextBlockHeight, PreparationActive: *payment.PreparationActive}
 }
 
 func (b *SyscoinRPC) Shutdown(ctx context.Context) error {

@@ -2596,6 +2596,19 @@ components:
     BackendInfo:
       type: object
       properties:
+        p2mr:
+          type: object
+          description: Next-block P2MR payment rules reported by Syscoin Core.
+          required: [genesisHash, nextBlockHeight, preparationActive]
+          properties:
+            genesisHash:
+              type: string
+              pattern: '^[0-9a-f]{64}$'
+            nextBlockHeight:
+              type: integer
+              minimum: 1
+            preparationActive:
+              type: boolean
         error:
           type: string
         chain:

@@ -3800,6 +3800,7 @@ func (w *Worker) GetSystemInfo(internal bool) (*SystemInfo, error) {
 	}
 	backendInfo := &common.BackendInfo{
 		BackendError:     backendError,
+		P2MR:             ci.P2MR,
 		BestBlockHash:    ci.Bestblockhash,
 		Blocks:           ci.Blocks,
 		Chain:            ci.Chain,
