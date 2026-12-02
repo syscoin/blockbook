@@ -40,9 +40,12 @@ func (b *SyscoinRPC) GetChainInfo() (*bchain.ChainInfo, error) {
 
 func attachP2MRPaymentInfo(info *bchain.ChainInfo, response *btc.ResGetBlockChainInfo) {
 	var payment struct {
-		GenesisHash       string `json:"genesisHash"`
-		NextBlockHeight   int    `json:"nextBlockHeight"`
-		PreparationActive *bool  `json:"preparationActive"`
+		GenesisHash            string  `json:"genesisHash"`
+		NextBlockHeight        int     `json:"nextBlockHeight"`
+		PreparationActive      *bool   `json:"preparationActive"`
+		BridgeActivationHeight *uint32 `json:"bridgeActivationHeight"`
+		NEVMStartHeight        *uint32 `json:"nevmStartHeight"`
+		BridgeRequiresP2MR     *bool   `json:"bridgeRequiresP2MR"`
 	}
 	if json.Unmarshal(response.Result.P2MR, &payment) != nil || payment.PreparationActive == nil ||
 		payment.NextBlockHeight <= 0 || payment.NextBlockHeight-1 != info.Blocks {
@@ -52,7 +55,14 @@ func attachP2MRPaymentInfo(info *bchain.ChainInfo, response *btc.ResGetBlockChai
 	if err != nil || len(hash) != 32 {
 		return
 	}
-	info.P2MR = &common.P2MRPaymentInfo{GenesisHash: payment.GenesisHash, NextBlockHeight: payment.NextBlockHeight, PreparationActive: *payment.PreparationActive}
+	info.P2MR = &common.P2MRPaymentInfo{
+		GenesisHash:            payment.GenesisHash,
+		NextBlockHeight:        payment.NextBlockHeight,
+		PreparationActive:      *payment.PreparationActive,
+		BridgeActivationHeight: payment.BridgeActivationHeight,
+		NEVMStartHeight:        payment.NEVMStartHeight,
+		BridgeRequiresP2MR:     payment.BridgeRequiresP2MR,
+	}
 }
 
 func (b *SyscoinRPC) Shutdown(ctx context.Context) error {

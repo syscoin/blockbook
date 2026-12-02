@@ -2609,6 +2609,17 @@ components:
               minimum: 1
             preparationActive:
               type: boolean
+            bridgeActivationHeight:
+              type: integer
+              minimum: 0
+              description: Syscoin bridge fork height, or zero when disabled.
+            nevmStartHeight:
+              type: integer
+              minimum: 0
+              description: Syscoin height corresponding to NEVM execution block one.
+            bridgeRequiresP2MR:
+              type: boolean
+              description: Whether the next block requires P2MR for Syscoin bridge payments.
         error:
           type: string
         chain:

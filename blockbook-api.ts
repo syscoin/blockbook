@@ -606,6 +606,12 @@ export interface P2MRPaymentInfo {
     nextBlockHeight: number;
     /** Whether P2MR payment spends are active for this next block. */
     preparationActive: boolean;
+    /** Syscoin bridge fork height, or zero when disabled. */
+    bridgeActivationHeight?: number;
+    /** Syscoin height corresponding to NEVM execution block one. */
+    nevmStartHeight?: number;
+    /** Whether the next block requires P2MR for Syscoin bridge payments. */
+    bridgeRequiresP2MR?: boolean;
 }
 export interface BackendInfo {
     /** Next-block P2MR payment rules reported by Syscoin Core. */

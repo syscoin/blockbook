@@ -34,9 +34,12 @@ type InternalStateColumn struct {
 
 // P2MRPaymentInfo reports Syscoin payment rules for the block after the reported tip.
 type P2MRPaymentInfo struct {
-	GenesisHash       string `json:"genesisHash" ts_doc:"Genesis hash of the Syscoin network."`
-	NextBlockHeight   int    `json:"nextBlockHeight" ts_doc:"Height at which the payment rules apply."`
-	PreparationActive bool   `json:"preparationActive" ts_doc:"Whether P2MR payment spends are active for this next block."`
+	GenesisHash            string  `json:"genesisHash" ts_doc:"Genesis hash of the Syscoin network."`
+	NextBlockHeight        int     `json:"nextBlockHeight" ts_doc:"Height at which the payment rules apply."`
+	PreparationActive      bool    `json:"preparationActive" ts_doc:"Whether P2MR payment spends are active for this next block."`
+	BridgeActivationHeight *uint32 `json:"bridgeActivationHeight,omitempty" ts_doc:"Syscoin bridge fork height, or zero when disabled."`
+	NEVMStartHeight        *uint32 `json:"nevmStartHeight,omitempty" ts_doc:"Syscoin height corresponding to NEVM execution block one."`
+	BridgeRequiresP2MR     *bool   `json:"bridgeRequiresP2MR,omitempty" ts_doc:"Whether the next block requires P2MR for Syscoin bridge payments."`
 }
 
 // BackendInfo is used to get information about blockchain
