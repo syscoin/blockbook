@@ -120,7 +120,13 @@ func (s *htmlTemplates[TD]) jsonHandler(handler func(r *http.Request, apiVersion
 		}
 		data, err = handler(r, apiVersion)
 		if err != nil || data == nil {
-			if apiErr, ok := err.(*api.APIError); ok {
+			// SYSCOIN: Preserve the batch endpoint's public status and allowed method.
+			if e, ok := err.(*publicHTTPError); ok {
+				if e.allow != "" {
+					w.Header().Set("Allow", e.allow)
+				}
+				data = jsonError{e.message, e.status}
+			} else if apiErr, ok := err.(*api.APIError); ok {
 				// the client sees this text on both branches, so it must not carry a backend URL
 				text := api.RedactAPIError(apiErr).Error()
 				if apiErr.Public {
