@@ -277,8 +277,8 @@ func (s *PublicServer) ConnectFullPublicInterface() {
 	serveMux.HandleFunc(path+"api/v2/block-filters/", s.jsonHandler(s.apiBlockFilters, apiV2))
 	serveMux.HandleFunc(path+"api/v2/tx-specific/", s.jsonHandler(s.apiTxSpecific, apiV2))
 	serveMux.HandleFunc(path+"api/v2/tx/", s.jsonHandler(s.apiTx, apiV2))
-	// SYSCOIN: Offer raw transaction batching on UTXO chains.
-	if s.chainParser.GetChainType() == bchain.ChainBitcoinType {
+	// SYSCOIN: Offer raw transaction batching on UTXO chains with 32-byte transaction IDs.
+	if supportsRawTxBatch(s.chainParser) {
 		serveMux.HandleFunc(path+"api/v2/rawtxs", s.jsonHandler(s.apiRawTxBatch, apiV2))
 	}
 	serveMux.HandleFunc(path+"api/v2/address/", s.jsonHandler(s.apiAddress, apiV2))
@@ -1662,7 +1662,7 @@ func (s *PublicServer) apiIndex(r *http.Request, apiVersion int) (interface{}, e
 	// SYSCOIN: Advertise batching only when the route is available.
 	info, err := s.api.GetSystemInfo(false)
 	if err == nil {
-		info.Blockbook.RawTxBatch = s.isFullInterface.Load() && s.chainParser.GetChainType() == bchain.ChainBitcoinType
+		info.Blockbook.RawTxBatch = s.isFullInterface.Load() && supportsRawTxBatch(s.chainParser)
 	}
 	return info, err
 }

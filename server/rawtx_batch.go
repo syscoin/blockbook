@@ -24,6 +24,10 @@ const (
 var batchTxidPattern = regexp.MustCompile("^[a-f0-9]{64}$")
 var batchHexPattern = regexp.MustCompile("^[0-9A-Fa-f]+$")
 
+func supportsRawTxBatch(parser bchain.BlockChainParser) bool {
+	return parser.GetChainType() == bchain.ChainBitcoinType && parser.PackedTxidLen() == 32
+}
+
 // Only fixed, client-safe messages belong in publicHTTPError.
 type publicHTTPError struct {
 	status  int

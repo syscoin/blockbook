@@ -18,6 +18,8 @@ import (
 
 	"github.com/trezor/blockbook/api"
 	"github.com/trezor/blockbook/bchain"
+	"github.com/trezor/blockbook/bchain/coins/btc"
+	"github.com/trezor/blockbook/bchain/coins/nuls"
 	"github.com/trezor/blockbook/db"
 )
 
@@ -115,6 +117,25 @@ func TestRawTxBatch(t *testing.T) {
 			t.Fatalf("reads=%d result=%v err=%v", reads, result, err)
 		}
 	})
+}
+
+func TestRawTxBatchUnavailableForNuls(t *testing.T) {
+	parser, chain := setupChain(t)
+	s, dbpath := setupPublicHTTPServer(parser, chain, t, false)
+	defer closeAndDestroyPublicServer(t, s, dbpath)
+	s.chainParser = nuls.NewNulsParser(&nuls.MainNetParams, &btc.Configuration{})
+	s.ConnectFullPublicInterface()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v2/rawtxs", nil)
+	if _, pattern := s.serveMux.Handler(req); pattern == req.URL.Path {
+		t.Fatalf("%s registered despite NULS using 34-byte transaction IDs", pattern)
+	}
+	index := httptest.NewRecorder()
+	s.https.Handler.ServeHTTP(index, httptest.NewRequest(http.MethodGet, "/api/v2/", nil))
+	var info api.SystemInfo
+	if err := json.Unmarshal(index.Body.Bytes(), &info); err != nil || index.Code != http.StatusOK || info.Blockbook == nil || info.Blockbook.RawTxBatch {
+		t.Fatalf("unexpected NULS capability response: %d %s", index.Code, index.Body.String())
+	}
 }
 
 func TestRawTxBatchHTTP65Parents(t *testing.T) {
