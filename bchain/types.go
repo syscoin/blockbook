@@ -304,6 +304,7 @@ type AddressWindow struct {
 
 // XpubDescriptor contains parsed data from xpub descriptor
 type XpubDescriptor struct {
+	ScanKey        string          `json:"-"`
 	Windows        []AddressWindow `json:"-"`
 	XpubDescriptor string          `ts_doc:"Full descriptor string including xpub and script type."`
 	Xpub           string          `ts_doc:"The xpub part itself extracted from the descriptor."`

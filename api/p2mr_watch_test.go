@@ -11,6 +11,7 @@ import (
 	"github.com/trezor/blockbook/bchain"
 	"github.com/trezor/blockbook/bchain/coins/btc"
 	sys "github.com/trezor/blockbook/bchain/coins/sys"
+	"github.com/trezor/blockbook/db"
 )
 
 func TestP2MRWatchAccountShowsReceiveAndChange(t *testing.T) {
@@ -41,4 +42,42 @@ func TestP2MRWatchAccountShowsReceiveAndChange(t *testing.T) {
 	history, err := w.GetXpubAddress(desc, 1, 10, AccountDetailsTxidHistory, &AddressFilter{Vout: AddressFilterVoutOff, OnlyConfirmed: true}, 1, "")
 	require.NoError(t, err)
 	require.Equal(t, []string{credit.Txid}, history.Txids)
+
+	alias := strings.Replace(desc, ":40:60:", ":2:9:", 1)
+	page, err := w.GetXpubUtxo(alias, true, 99)
+	require.NoError(t, err)
+	paths = nil
+	for _, u := range page {
+		paths = append(paths, u.Path)
+	}
+	require.ElementsMatch(t, []string{"p2mr/0/3", "p2mr/1/9"}, paths)
+	xd, err := w.chainParser.ParseXpub(alias)
+	require.NoError(t, err)
+	cachedXpubsMux.Lock()
+	summary, cached := cachedXpubs[xd.ScanKey]
+	full, fullCached := cachedXpubs[xd.ScanKey+":utxo"]
+	_, raw := cachedXpubs[desc]
+	cachedXpubsMux.Unlock()
+	require.True(t, cached)
+	require.True(t, fullCached)
+	require.Empty(t, summary.addresses[0][1].balance.Utxos)
+	require.Len(t, full.addresses[0][1].balance.Utxos, 1)
+	require.False(t, raw)
+	budget := &db.ScanBudget{Bytes: 1, Err: ErrWatchPageTooLarge}
+	_, err = w.db.GetAddrDescBalanceBudget(xd.Windows[0].Scripts[1], db.AddressBalanceDetailUTXO, budget)
+	require.ErrorIs(t, err, ErrWatchPageTooLarge)
+	visited := false
+	err = w.db.GetAddrDescTransactionsBudget(xd.Windows[0].Scripts[1], 0, height+1, func(string, uint32, []int32) error { visited = true; return nil }, budget)
+	require.ErrorIs(t, err, ErrWatchPageTooLarge)
+	require.False(t, visited)
+
+	second := credit
+	second.Txid = strings.Repeat("bc", 32)
+	next := &bchain.Block{BlockHeader: bchain.BlockHeader{Height: height + 2, Hash: strings.Repeat("ba", 32), Prev: block.Hash}, Txs: []bchain.Tx{second}}
+	require.NoError(t, w.db.ConnectBlock(next))
+	for i, id := range []string{second.Txid, credit.Txid} {
+		history, err := w.GetXpubAddress(alias, i+1, 1, AccountDetailsTxidHistory, &AddressFilter{Vout: AddressFilterVoutOff, OnlyConfirmed: true}, 99, "")
+		require.NoError(t, err)
+		require.Equal(t, []string{id}, history.Txids)
+	}
 }

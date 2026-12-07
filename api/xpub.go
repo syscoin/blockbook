@@ -15,6 +15,13 @@ import (
 	"github.com/trezor/blockbook/db"
 )
 
+var ErrWatchPageTooLarge = NewAPIError("Watch page exceeds the account scan limit; request fewer roots or query the address directly", true)
+
+const watchBalanceBytes = 4 << 20
+const watchHistoryBytes = 16 << 20
+const watchAssetCount = 16384
+const watchHistoryCount = 100000
+
 const txInput = 1
 const txOutput = 2
 
@@ -150,7 +157,7 @@ func xpubDataEstimatedBytes(data *xpubData, keyLen int) int {
 			ad := &da[i]
 			size += len(ad.txids) * xpubCacheTxidBytes
 			if ad.balance != nil {
-				size += xpubCacheBalanceBytes + len(ad.balance.Utxos)*xpubCacheUtxoBytes
+				size += xpubCacheBalanceBytes + len(ad.balance.Utxos)*xpubCacheUtxoBytes + len(ad.balance.AssetBalances)*192
 			}
 		}
 	}
@@ -280,7 +287,7 @@ func validateXpubScanLimits(xd *bchain.XpubDescriptor, gap int, maxDerivations i
 	return nil
 }
 
-func (w *Worker) xpubGetAddressTxids(addrDesc bchain.AddressDescriptor, mempool bool, fromHeight, toHeight uint32, maxResults int) ([]xpubTxid, bool, error) {
+func (w *Worker) xpubGetAddressTxids(addrDesc bchain.AddressDescriptor, mempool bool, fromHeight, toHeight uint32, maxResults int, budget *db.ScanBudget) ([]xpubTxid, bool, error) {
 	var err error
 	complete := true
 	txs := make([]xpubTxid, 0, 4)
@@ -324,7 +331,7 @@ func (w *Worker) xpubGetAddressTxids(addrDesc bchain.AddressDescriptor, mempool 
 			}
 		}
 	} else {
-		err = w.db.GetAddrDescTransactions(addrDesc, fromHeight, toHeight, callback)
+		err = w.db.GetAddrDescTransactionsBudget(addrDesc, fromHeight, toHeight, callback, budget)
 		if err != nil {
 			return nil, false, err
 		}
@@ -355,7 +362,7 @@ func mergeXpubTxids(data *xpubData) xpubTxids {
 	return txc
 }
 
-func (w *Worker) xpubCheckAndLoadTxids(ad *xpubAddress, maxHeight uint32, maxResults int) (bool, error) {
+func (w *Worker) xpubCheckAndLoadTxids(ad *xpubAddress, maxHeight uint32, budget *db.ScanBudget) (bool, error) {
 	// skip if not used
 	if ad.balance == nil {
 		return false, nil
@@ -363,7 +370,7 @@ func (w *Worker) xpubCheckAndLoadTxids(ad *xpubAddress, maxHeight uint32, maxRes
 	// if completely loaded, check if there are not some new txs and load if necessary
 	if ad.complete {
 		if ad.balance.Txs != ad.txs {
-			newTxids, _, err := w.xpubGetAddressTxids(ad.addrDesc, false, ad.maxHeight+1, maxHeight, maxInt)
+			newTxids, _, err := w.xpubGetAddressTxids(ad.addrDesc, false, ad.maxHeight+1, maxHeight, maxInt, budget)
 			if err == nil {
 				ad.txids = append(newTxids, ad.txids...)
 				ad.maxHeight = maxHeight
@@ -377,7 +384,7 @@ func (w *Worker) xpubCheckAndLoadTxids(ad *xpubAddress, maxHeight uint32, maxRes
 		return false, nil
 	}
 	// load all txids to get paging correctly
-	newTxids, complete, err := w.xpubGetAddressTxids(ad.addrDesc, false, 0, maxHeight, maxInt)
+	newTxids, complete, err := w.xpubGetAddressTxids(ad.addrDesc, false, 0, maxHeight, maxInt, budget)
 	if err != nil {
 		return false, err
 	}
@@ -393,12 +400,15 @@ func (w *Worker) xpubCheckAndLoadTxids(ad *xpubAddress, maxHeight uint32, maxRes
 	return true, nil
 }
 
-func (w *Worker) xpubDerivedAddressBalance(data *xpubData, ad *xpubAddress) (bool, error) {
+func (w *Worker) xpubDerivedAddressBalance(data *xpubData, ad *xpubAddress, budget *db.ScanBudget, detail db.AddressBalanceDetail) (bool, error) {
 	var err error
-	if ad.balance, err = w.db.GetAddrDescBalance(ad.addrDesc, db.AddressBalanceDetailUTXO); err != nil {
+	if ad.balance, err = w.db.GetAddrDescBalanceBudget(ad.addrDesc, detail, budget); err != nil {
 		return false, err
 	}
 	if ad.balance != nil {
+		if budget != nil && uint64(data.txCountEstimate)+uint64(ad.balance.Txs) > 1<<32-1 {
+			return false, ErrWatchPageTooLarge
+		}
 		data.txCountEstimate += ad.balance.Txs
 		data.sentSat.Add(&data.sentSat, &ad.balance.SentSat)
 		data.balanceSat.Add(&data.balanceSat, &ad.balance.BalanceSat)
@@ -407,7 +417,7 @@ func (w *Worker) xpubDerivedAddressBalance(data *xpubData, ad *xpubAddress) (boo
 	return false, nil
 }
 
-func (w *Worker) xpubScanAddresses(xd *bchain.XpubDescriptor, data *xpubData, addresses []xpubAddress, gap int, change uint32, minDerivedIndex int, fork bool, derivedBefore int, maxDerivations int) (int, []xpubAddress, error) {
+func (w *Worker) xpubScanAddresses(xd *bchain.XpubDescriptor, data *xpubData, addresses []xpubAddress, gap int, change uint32, minDerivedIndex int, fork bool, derivedBefore int, maxDerivations int, budget *db.ScanBudget, detail db.AddressBalanceDetail) (int, []xpubAddress, error) {
 	if total := derivedBefore + len(addresses); total > maxDerivations {
 		return 0, nil, errors.Errorf("Xpub descriptor scan size %d exceeds limit %d", total, maxDerivations)
 	}
@@ -422,7 +432,7 @@ func (w *Worker) xpubScanAddresses(xd *bchain.XpubDescriptor, data *xpubData, ad
 			ad.complete = false
 			ad.txids = nil
 		}
-		used, err := w.xpubDerivedAddressBalance(data, ad)
+		used, err := w.xpubDerivedAddressBalance(data, ad, budget, detail)
 		if err != nil {
 			return 0, nil, err
 		}
@@ -458,7 +468,7 @@ func (w *Worker) xpubScanAddresses(xd *bchain.XpubDescriptor, data *xpubData, ad
 		}
 		for i, a := range descriptors {
 			ad := xpubAddress{addrDesc: a}
-			used, err := w.xpubDerivedAddressBalance(data, &ad)
+			used, err := w.xpubDerivedAddressBalance(data, &ad, budget, detail)
 			if err != nil {
 				return 0, nil, err
 			}
@@ -558,9 +568,9 @@ func setIsOwnAddresses(txs []*Tx, xpubAddresses map[string]struct{}) {
 // getXpubDataCached returns the published snapshot without taking the
 // per-descriptor lock when the request cannot mutate it: same tip, same gap,
 // nothing to load. Keeps warm reads of a hot descriptor parallel.
-func (w *Worker) getXpubDataCached(xd *bchain.XpubDescriptor, option AccountDetails, filter *AddressFilter, gap int) (*xpubData, uint32, bool) {
+func (w *Worker) getXpubDataCached(key string, option AccountDetails, filter *AddressFilter, gap int) (*xpubData, uint32, bool) {
 	cachedXpubsMux.Lock()
-	data, inCache := cachedXpubs[xd.XpubDescriptor]
+	data, inCache := cachedXpubs[key]
 	cachedXpubsMux.Unlock()
 	if !inCache || data.gap != gap {
 		return nil, 0, false
@@ -580,15 +590,18 @@ func (w *Worker) getXpubDataCached(xd *bchain.XpubDescriptor, option AccountDeta
 	// bump accessed so the evictor does not drop a hot entry served fast-path only
 	now := time.Now().Unix()
 	cachedXpubsMux.Lock()
-	if current, ok := cachedXpubs[xd.XpubDescriptor]; ok {
+	if current, ok := cachedXpubs[key]; ok {
 		current.accessed = now
-		cachedXpubs[xd.XpubDescriptor] = current
+		cachedXpubs[key] = current
 	}
 	cachedXpubsMux.Unlock()
 	return &data, bestheight, true
 }
 
 func (w *Worker) getXpubData(xd *bchain.XpubDescriptor, page int, txsOnPage int, option AccountDetails, filter *AddressFilter, gap int) (*xpubData, uint32, bool, error) {
+	return w.getXpubDataWithDetail(xd, option, filter, gap, false)
+}
+func (w *Worker) getXpubDataWithDetail(xd *bchain.XpubDescriptor, option AccountDetails, filter *AddressFilter, gap int, utxos bool) (*xpubData, uint32, bool, error) {
 	if w.chainType != bchain.ChainBitcoinType {
 		return nil, 0, false, ErrUnsupportedXpub
 	}
@@ -608,18 +621,32 @@ func (w *Worker) getXpubData(xd *bchain.XpubDescriptor, page int, txsOnPage int,
 	if err := validateXpubScanLimits(xd, gap, w.xpubConfig.MaxAddressDerivations); err != nil {
 		return nil, 0, false, err
 	}
-	if data, bestheight, ok := w.getXpubDataCached(xd, option, filter, gap); ok {
+	key := xd.XpubDescriptor
+	detail := db.AddressBalanceDetail(db.AddressBalanceDetailUTXO)
+	var balanceBudget, historyBudget *db.ScanBudget
+	if xd.Windows != nil {
+		gap = 0
+		key = xd.ScanKey
+		if utxos {
+			key += ":utxo"
+		} else {
+			detail = db.AddressBalanceDetailNoUTXO
+		}
+		balanceBudget = &db.ScanBudget{Bytes: watchBalanceBytes, Assets: watchAssetCount, Err: ErrWatchPageTooLarge}
+		historyBudget = &db.ScanBudget{Bytes: watchHistoryBytes, Err: ErrWatchPageTooLarge}
+	}
+	if data, bestheight, ok := w.getXpubDataCached(key, option, filter, gap); ok {
 		w.metrics.XPubCacheHits.Inc()
 		return data, bestheight, true, nil
 	}
 	// Serialize updates for this descriptor; the expensive per-tx response
 	// building in the caller runs after this returns and stays concurrent.
-	mu := xpubUpdateLock(xd.XpubDescriptor)
+	mu := xpubUpdateLock(key)
 	mu.Lock()
 	defer mu.Unlock()
 	var processedHash string
 	cachedXpubsMux.Lock()
-	data, inCache := cachedXpubs[xd.XpubDescriptor]
+	data, inCache := cachedXpubs[key]
 	cachedXpubsMux.Unlock()
 	owned := !inCache // whether data.addresses is a private copy safe to mutate
 	// absent = derived from scratch, gap = cached under another gap and re-derived,
@@ -681,7 +708,7 @@ func (w *Worker) getXpubData(xd *bchain.XpubDescriptor, page int, txsOnPage int,
 			var minDerivedIndex int
 			totalDerived := 0
 			for i, change := range xd.ChangeIndexes {
-				minDerivedIndex, data.addresses[i], err = w.xpubScanAddresses(xd, &data, data.addresses[i], gap, change, minDerivedIndex, fork, totalDerived, w.xpubConfig.MaxAddressDerivations)
+				minDerivedIndex, data.addresses[i], err = w.xpubScanAddresses(xd, &data, data.addresses[i], gap, change, minDerivedIndex, fork, totalDerived, w.xpubConfig.MaxAddressDerivations, balanceBudget, detail)
 				if err != nil {
 					return nil, 0, inCache, err
 				}
@@ -689,11 +716,14 @@ func (w *Worker) getXpubData(xd *bchain.XpubDescriptor, page int, txsOnPage int,
 			}
 		}
 		if option >= AccountDetailsTxidHistory {
+			if historyBudget != nil && data.txCountEstimate > watchHistoryCount {
+				return nil, 0, inCache, ErrWatchPageTooLarge
+			}
 			txidsChanged := false
 			for _, da := range data.addresses {
 				for i := range da {
 					changed := false
-					if changed, err = w.xpubCheckAndLoadTxids(&da[i], bestheight, (page+1)*txsOnPage); err != nil {
+					if changed, err = w.xpubCheckAndLoadTxids(&da[i], bestheight, historyBudget); err != nil {
 						return nil, 0, inCache, err
 					}
 					txidsChanged = txidsChanged || changed
@@ -715,7 +745,12 @@ func (w *Worker) getXpubData(xd *bchain.XpubDescriptor, page int, txsOnPage int,
 	if cachedXpubs == nil {
 		cachedXpubs = make(map[string]xpubData)
 	}
-	putCachedXpubLocked(xd.XpubDescriptor, &data)
+	// Serving a bounded but uncacheable window should not evict smaller, reusable accounts.
+	if xd.Windows == nil || w.xpubConfig.MaxCacheBytes <= 0 || xpubDataEstimatedBytes(&data, len(key)) <= w.xpubConfig.MaxCacheBytes {
+		putCachedXpubLocked(key, &data)
+	} else {
+		deleteCachedXpubLocked(key)
+	}
 	trimXpubCacheItemsLocked(w.xpubConfig.MaxCacheEntries, int64(w.xpubConfig.MaxCacheBytes))
 	w.setXpubCacheMetricsLocked()
 	cachedXpubsMux.Unlock()
@@ -836,7 +871,7 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 		for _, da := range data.addresses {
 			for i := range da {
 				ad := &da[i]
-				newTxids, _, err := w.xpubGetAddressTxids(ad.addrDesc, true, 0, 0, maxInt)
+				newTxids, _, err := w.xpubGetAddressTxids(ad.addrDesc, true, 0, 0, maxInt, nil)
 				if err != nil {
 					return nil, err
 				}
@@ -1065,10 +1100,10 @@ func (w *Worker) GetXpubUtxo(xpub string, onlyConfirmed bool, gap int) (Utxos, e
 	if err != nil {
 		return nil, err
 	}
-	data, bestheight, inCache, err := w.getXpubData(xd, 0, 1, AccountDetailsBasic, &AddressFilter{
+	data, bestheight, inCache, err := w.getXpubDataWithDetail(xd, AccountDetailsBasic, &AddressFilter{
 		Vout:          AddressFilterVoutOff,
 		OnlyConfirmed: onlyConfirmed,
-	}, gap)
+	}, gap, true)
 	if err != nil {
 		return nil, err
 	}
@@ -1145,6 +1180,13 @@ func (w *Worker) GetXpubBalanceHistory(xpub string, fromTimestamp, toTimestamp i
 	// Bound the work: each transaction costs a DB read below, so load at most one
 	// more than the cap across all derived addresses (overflow detectable), then
 	// reject rather than silently truncate.
+	var historyBudget *db.ScanBudget
+	if xd.Windows != nil {
+		historyBudget = &db.ScanBudget{Bytes: watchHistoryBytes, Err: ErrWatchPageTooLarge}
+		if maxTxs <= 0 || maxTxs > watchHistoryCount {
+			maxTxs = watchHistoryCount
+		}
+	}
 	remaining := maxInt
 	if maxTxs > 0 {
 		remaining = maxTxs + 1
@@ -1162,7 +1204,7 @@ func (w *Worker) GetXpubBalanceHistory(xpub string, fromTimestamp, toTimestamp i
 			if ad.balance == nil {
 				continue
 			}
-			txids, err := w.getAddressTxids(ad.addrDesc, false, rangeFilter, remaining)
+			txids, err := w.getAddressTxidsBudget(ad.addrDesc, false, rangeFilter, remaining, historyBudget)
 			if err != nil {
 				return nil, err
 			}

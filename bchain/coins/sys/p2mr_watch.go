@@ -64,6 +64,7 @@ func (p *SyscoinParser) ParseXpub(input string) (*bchain.XpubDescriptor, error) 
 			window.Scripts = append(window.Scripts, append(bchain.AddressDescriptor{0x52, 0x20}, root...))
 		}
 	}
+	xd.ScanKey = strings.Join([]string{fields[0], fields[1], fields[4], fields[5]}, ":")
 	return xd, nil
 }
 

@@ -1152,6 +1152,10 @@ var maxFilteredAddressScanNonMatching = 200000
 var errFilteredScanLimit = NewAPIError("Filtered history is too large to scan, narrow the range with from/to", true)
 
 func (w *Worker) getAddressTxids(addrDesc bchain.AddressDescriptor, mempool bool, filter *AddressFilter, maxResults int) ([]string, error) {
+	return w.getAddressTxidsBudget(addrDesc, mempool, filter, maxResults, nil)
+}
+
+func (w *Worker) getAddressTxidsBudget(addrDesc bchain.AddressDescriptor, mempool bool, filter *AddressFilter, maxResults int, budget *db.ScanBudget) ([]string, error) {
 	var err error
 	txids := make([]string, 0, 4)
 	// SYSCOIN: Filter transaction versions against the requested asset mask.
@@ -1248,7 +1252,7 @@ func (w *Worker) getAddressTxids(addrDesc bchain.AddressDescriptor, mempool bool
 		if to == 0 {
 			to = maxUint32
 		}
-		err = w.db.GetAddrDescTransactions(addrDesc, filter.FromHeight, to, callback)
+		err = w.db.GetAddrDescTransactionsBudget(addrDesc, filter.FromHeight, to, callback, budget)
 		if err != nil {
 			return nil, err
 		}

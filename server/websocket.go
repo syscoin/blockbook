@@ -1198,6 +1198,9 @@ func (s *WebsocketServer) getContractInfo(contract string, currency string, prot
 func (s *WebsocketServer) getAccountUtxo(descriptor string) (api.Utxos, error) {
 	utxo, err := s.api.GetXpubUtxo(descriptor, false, 0)
 	if err != nil {
+		if err == api.ErrWatchPageTooLarge {
+			return nil, err
+		}
 		return s.api.GetAddressUtxo(descriptor, false)
 	}
 	return utxo, nil
