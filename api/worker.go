@@ -1151,11 +1151,22 @@ var maxFilteredAddressScanNonMatching = 200000
 // errFilteredScanLimit is public so callers narrow from/to instead of reading a short page as the end of history.
 var errFilteredScanLimit = NewAPIError("Filtered history is too large to scan, narrow the range with from/to", true)
 
-func (w *Worker) getAddressTxids(addrDesc bchain.AddressDescriptor, mempool bool, filter *AddressFilter, maxResults int) ([]string, error) {
-	return w.getAddressTxidsBudget(addrDesc, mempool, filter, maxResults, nil)
+func (w *Worker) getMempoolOutpoints(addrDesc bchain.AddressDescriptor, budget *bchain.MempoolOutpointBudget) ([]bchain.Outpoint, error) {
+	if budget == nil {
+		return w.mempool.GetAddrDescTransactions(addrDesc)
+	}
+	outpoints, err := w.mempool.GetAddrDescTransactionsBounded(addrDesc, budget)
+	if err == bchain.ErrMempoolOutpointLimit {
+		return nil, ErrWatchPageTooLarge
+	}
+	return outpoints, err
 }
 
-func (w *Worker) getAddressTxidsBudget(addrDesc bchain.AddressDescriptor, mempool bool, filter *AddressFilter, maxResults int, budget *db.ScanBudget) ([]string, error) {
+func (w *Worker) getAddressTxids(addrDesc bchain.AddressDescriptor, mempool bool, filter *AddressFilter, maxResults int) ([]string, error) {
+	return w.getAddressTxidsBudget(addrDesc, mempool, filter, maxResults, nil, nil)
+}
+
+func (w *Worker) getAddressTxidsBudget(addrDesc bchain.AddressDescriptor, mempool bool, filter *AddressFilter, maxResults int, budget *db.ScanBudget, mempoolBudget *bchain.MempoolOutpointBudget) ([]string, error) {
 	var err error
 	txids := make([]string, 0, 4)
 	// SYSCOIN: Filter transaction versions against the requested asset mask.
@@ -1218,7 +1229,7 @@ func (w *Worker) getAddressTxidsBudget(addrDesc bchain.AddressDescriptor, mempoo
 	}
 	if mempool {
 		uniqueTxs := make(map[string]struct{})
-		o, err := w.mempool.GetAddrDescTransactions(addrDesc)
+		o, err := w.getMempoolOutpoints(addrDesc, mempoolBudget)
 		if err != nil {
 			return nil, err
 		}
@@ -3074,7 +3085,7 @@ func (w *Worker) waitForBackendSync() {
 	}
 }
 
-func (w *Worker) getAddrDescUtxo(addrDesc bchain.AddressDescriptor, ba *db.AddrBalance, onlyConfirmed bool, onlyMempool bool, knownBestHeight *uint32) (Utxos, error) {
+func (w *Worker) getAddrDescUtxo(addrDesc bchain.AddressDescriptor, ba *db.AddrBalance, onlyConfirmed bool, onlyMempool bool, knownBestHeight *uint32, mempoolBudget *bchain.MempoolOutpointBudget) (Utxos, error) {
 	w.waitForBackendSync()
 	var err error
 	utxos := make(Utxos, 0, 8)
@@ -3085,7 +3096,7 @@ func (w *Worker) getAddrDescUtxo(addrDesc bchain.AddressDescriptor, ba *db.AddrB
 	spentInMempool := make(map[string]struct{})
 	if !onlyConfirmed {
 		// get utxo from mempool
-		txm, err := w.getAddressTxids(addrDesc, true, &AddressFilter{Vout: AddressFilterVoutOff}, maxInt)
+		txm, err := w.getAddressTxidsBudget(addrDesc, true, &AddressFilter{Vout: AddressFilterVoutOff}, maxInt, nil, mempoolBudget)
 		if err != nil {
 			return nil, err
 		}
@@ -3213,7 +3224,7 @@ func (w *Worker) GetAddressUtxo(address string, onlyConfirmed bool) (Utxos, erro
 	if err != nil {
 		return nil, NewAPIError(fmt.Sprintf("Invalid address '%v', %v", address, err), true)
 	}
-	r, err := w.getAddrDescUtxo(addrDesc, nil, onlyConfirmed, false, nil)
+	r, err := w.getAddrDescUtxo(addrDesc, nil, onlyConfirmed, false, nil, nil)
 	if err != nil {
 		return nil, err
 	}

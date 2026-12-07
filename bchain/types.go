@@ -608,6 +608,7 @@ type Mempool interface {
 	Resync() (int, error)
 	GetTransactions(address string) ([]Outpoint, error)
 	GetAddrDescTransactions(addrDesc AddressDescriptor) ([]Outpoint, error)
+	GetAddrDescTransactionsBounded(addrDesc AddressDescriptor, budget *MempoolOutpointBudget) ([]Outpoint, error)
 	GetAllEntries() MempoolTxidEntries
 	GetTxAssets(assetGuid uint64) MempoolTxidEntries // SYSCOIN
 	GetTransactionTime(txid string) uint32

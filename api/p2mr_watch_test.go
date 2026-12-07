@@ -81,3 +81,24 @@ func TestP2MRWatchAccountShowsReceiveAndChange(t *testing.T) {
 		require.Equal(t, []string{id}, history.Txids)
 	}
 }
+
+func TestP2MRWatchMempoolBudget(t *testing.T) {
+	w := setupXpubRaceWorker(t)
+	w.chainParser = sys.NewSyscoinParser(sys.GetChainParams("regtest"), &btc.Configuration{})
+	desc := "p2mrw1:28a2c2d251f46fac05ade79085cbcb2ae4ec67ea24f1f1c7b40a348c00521194:0:0:" + strings.Repeat("11", 32) + ":" + strings.Repeat("22", 32)
+	w.mempool = &pagingMempool{entries: make([]bchain.Outpoint, watchMempoolOutpoints+1)}
+	for _, detail := range []AccountDetails{AccountDetailsBasic, AccountDetailsTxidHistory} {
+		result, err := w.GetXpubAddress(desc, 1, 10, detail, nil, 0, "")
+		require.ErrorIs(t, err, ErrWatchPageTooLarge)
+		require.Nil(t, result)
+	}
+	utxos, err := w.GetXpubUtxo(desc, false, 0)
+	require.ErrorIs(t, err, ErrWatchPageTooLarge)
+	require.Nil(t, utxos)
+	_, err = w.GetXpubUtxo(desc, true, 0)
+	require.NoError(t, err)
+	// Each branch fits in isolation. Repeated outpoints still consume copy work.
+	w.mempool = &pagingMempool{entries: make([]bchain.Outpoint, watchMempoolOutpoints/2+1)}
+	_, err = w.GetXpubAddress(desc, 1, 10, AccountDetailsBasic, nil, 0, "")
+	require.ErrorIs(t, err, ErrWatchPageTooLarge)
+}

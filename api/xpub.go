@@ -21,6 +21,14 @@ const watchBalanceBytes = 4 << 20
 const watchHistoryBytes = 16 << 20
 const watchAssetCount = 16384
 const watchHistoryCount = 100000
+const watchMempoolOutpoints = 4096
+
+func watchMempoolBudget(xd *bchain.XpubDescriptor) *bchain.MempoolOutpointBudget {
+	if xd.Windows == nil {
+		return nil
+	}
+	return &bchain.MempoolOutpointBudget{Remaining: watchMempoolOutpoints}
+}
 
 const txInput = 1
 const txOutput = 2
@@ -287,7 +295,7 @@ func validateXpubScanLimits(xd *bchain.XpubDescriptor, gap int, maxDerivations i
 	return nil
 }
 
-func (w *Worker) xpubGetAddressTxids(addrDesc bchain.AddressDescriptor, mempool bool, fromHeight, toHeight uint32, maxResults int, budget *db.ScanBudget) ([]xpubTxid, bool, error) {
+func (w *Worker) xpubGetAddressTxids(addrDesc bchain.AddressDescriptor, mempool bool, fromHeight, toHeight uint32, maxResults int, budget *db.ScanBudget, mempoolBudget *bchain.MempoolOutpointBudget) ([]xpubTxid, bool, error) {
 	var err error
 	complete := true
 	txs := make([]xpubTxid, 0, 4)
@@ -311,7 +319,7 @@ func (w *Worker) xpubGetAddressTxids(addrDesc bchain.AddressDescriptor, mempool 
 	}
 	if mempool {
 		uniqueTxs := make(map[string]int)
-		o, err := w.mempool.GetAddrDescTransactions(addrDesc)
+		o, err := w.getMempoolOutpoints(addrDesc, mempoolBudget)
 		if err != nil {
 			return nil, false, err
 		}
@@ -370,7 +378,7 @@ func (w *Worker) xpubCheckAndLoadTxids(ad *xpubAddress, maxHeight uint32, budget
 	// if completely loaded, check if there are not some new txs and load if necessary
 	if ad.complete {
 		if ad.balance.Txs != ad.txs {
-			newTxids, _, err := w.xpubGetAddressTxids(ad.addrDesc, false, ad.maxHeight+1, maxHeight, maxInt, budget)
+			newTxids, _, err := w.xpubGetAddressTxids(ad.addrDesc, false, ad.maxHeight+1, maxHeight, maxInt, budget, nil)
 			if err == nil {
 				ad.txids = append(newTxids, ad.txids...)
 				ad.maxHeight = maxHeight
@@ -384,7 +392,7 @@ func (w *Worker) xpubCheckAndLoadTxids(ad *xpubAddress, maxHeight uint32, budget
 		return false, nil
 	}
 	// load all txids to get paging correctly
-	newTxids, complete, err := w.xpubGetAddressTxids(ad.addrDesc, false, 0, maxHeight, maxInt, budget)
+	newTxids, complete, err := w.xpubGetAddressTxids(ad.addrDesc, false, 0, maxHeight, maxInt, budget, nil)
 	if err != nil {
 		return false, err
 	}
@@ -863,6 +871,7 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 	xpubAssetMempool := make(map[string]map[string]*syscoinTokenMempoolInfo) // SYSCOIN
 	// process mempool, only if ToHeight is not specified
 	if filter.ToHeight == 0 && !filter.OnlyConfirmed {
+		mempoolBudget := watchMempoolBudget(xd)
 		txmMap = make(map[string]*Tx)
 		// SYSCOIN: Count transactions once while retaining per-address balance updates.
 		countedMempoolTxs := make(map[string]struct{})
@@ -871,7 +880,7 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 		for _, da := range data.addresses {
 			for i := range da {
 				ad := &da[i]
-				newTxids, _, err := w.xpubGetAddressTxids(ad.addrDesc, true, 0, 0, maxInt, nil)
+				newTxids, _, err := w.xpubGetAddressTxids(ad.addrDesc, true, 0, 0, maxInt, nil, mempoolBudget)
 				if err != nil {
 					return nil, err
 				}
@@ -1107,6 +1116,7 @@ func (w *Worker) GetXpubUtxo(xpub string, onlyConfirmed bool, gap int) (Utxos, e
 	if err != nil {
 		return nil, err
 	}
+	mempoolBudget := watchMempoolBudget(xd)
 	r := make(Utxos, 0, 8)
 	for ci, da := range data.addresses {
 		for i := range da {
@@ -1118,7 +1128,7 @@ func (w *Worker) GetXpubUtxo(xpub string, onlyConfirmed bool, gap int) (Utxos, e
 				}
 				onlyMempool = true
 			}
-			utxos, err := w.getAddrDescUtxo(ad.addrDesc, ad.balance, onlyConfirmed, onlyMempool, &bestheight)
+			utxos, err := w.getAddrDescUtxo(ad.addrDesc, ad.balance, onlyConfirmed, onlyMempool, &bestheight, mempoolBudget)
 			if err != nil {
 				return nil, err
 			}
@@ -1204,7 +1214,7 @@ func (w *Worker) GetXpubBalanceHistory(xpub string, fromTimestamp, toTimestamp i
 			if ad.balance == nil {
 				continue
 			}
-			txids, err := w.getAddressTxidsBudget(ad.addrDesc, false, rangeFilter, remaining, historyBudget)
+			txids, err := w.getAddressTxidsBudget(ad.addrDesc, false, rangeFilter, remaining, historyBudget, nil)
 			if err != nil {
 				return nil, err
 			}
