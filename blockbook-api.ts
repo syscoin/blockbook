@@ -610,6 +610,8 @@ export interface P2MRPaymentInfo {
     bridgeActivationHeight?: number;
     /** Syscoin height corresponding to NEVM execution block one. */
     nevmStartHeight?: number;
+    /** Whether the next block enforces experimental SHRINCS payment spends on regtest. */
+    shrincsPaymentActive?: boolean;
     /** Whether the next block requires P2MR for Syscoin bridge payments. */
     bridgeRequiresP2MR?: boolean;
 }

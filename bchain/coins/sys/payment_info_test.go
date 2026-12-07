@@ -98,3 +98,33 @@ func TestBridgeHeightStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestShrincsPaymentCapability(t *testing.T) {
+	for _, c := range []struct {
+		chain, prep, field, want string
+	}{
+		{"regtest", "true", "", ""},
+		{"regtest", "true", ",\"shrincsPaymentActive\":false", "false"},
+		{"regtest", "true", ",\"shrincsPaymentActive\":true", "true"},
+		{"regtest", "false", ",\"shrincsPaymentActive\":true", "false"},
+		{"main", "true", ",\"shrincsPaymentActive\":true", "false"},
+		{"test", "true", ",\"shrincsPaymentActive\":true", "false"},
+		{"signet", "true", ",\"shrincsPaymentActive\":true", "false"},
+	} {
+		info := &bchain.ChainInfo{Chain: c.chain, Blocks: 157}
+		response := &btc.ResGetBlockChainInfo{}
+		response.Result.P2MR = json.RawMessage(`{"genesisHash":"` + strings.Repeat("31", 32) + `","nextBlockHeight":158,"preparationActive":` + c.prep + c.field + `}`)
+		attachP2MRPaymentInfo(info, response)
+		data, err := json.Marshal(info.P2MR)
+		if err != nil || info.P2MR == nil {
+			t.Fatalf("missing base status for %+v: %v", c, err)
+		}
+		var wire map[string]json.RawMessage
+		if err := json.Unmarshal(data, &wire); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(wire["shrincsPaymentActive"]); got != c.want {
+			t.Fatalf("%+v: got %q", c, got)
+		}
+	}
+}

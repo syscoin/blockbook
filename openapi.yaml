@@ -2617,6 +2617,9 @@ components:
               type: integer
               minimum: 0
               description: Syscoin height corresponding to NEVM execution block one.
+            shrincsPaymentActive:
+              type: boolean
+              description: Whether the next block enforces experimental SHRINCS payment spends on regtest.
             bridgeRequiresP2MR:
               type: boolean
               description: Whether the next block requires P2MR for Syscoin bridge payments.
