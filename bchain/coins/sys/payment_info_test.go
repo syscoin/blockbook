@@ -128,3 +128,23 @@ func TestShrincsPaymentCapability(t *testing.T) {
 		}
 	}
 }
+
+func TestShrincsOwnerRequiresPaymentAndExplicitOwnerActivation(t *testing.T) {
+	for _, tc := range []struct {
+		chain, extra string
+		want         bool
+	}{
+		{"regtest", `,"shrincsPaymentActive":true,"shrincsOwnerActive":true`, true},
+		{"regtest", `,"shrincsPaymentActive":false,"shrincsOwnerActive":true`, false},
+		{"regtest", `,"shrincsOwnerActive":true`, false},
+		{"main", `,"shrincsPaymentActive":true,"shrincsOwnerActive":true`, false},
+	} {
+		info := &bchain.ChainInfo{Blocks: 157, Chain: tc.chain}
+		response := &btc.ResGetBlockChainInfo{}
+		response.Result.P2MR = json.RawMessage(`{"genesisHash":"28a2c2d251f46fac05ade79085cbcb2ae4ec67ea24f1f1c7b40a348c00521194","nextBlockHeight":158,"preparationActive":true` + tc.extra + "}")
+		attachP2MRPaymentInfo(info, response)
+		if info.P2MR == nil || info.P2MR.ShrincsOwnerActive == nil || *info.P2MR.ShrincsOwnerActive != tc.want {
+			t.Fatal(tc)
+		}
+	}
+}

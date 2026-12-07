@@ -503,6 +503,13 @@ paths:
         such as <0;1> or {0,1}; when change is omitted, Blockbook defaults to
         <0;1>.
 
+        Syscoin accepts a finite P2MR watch page in the form
+        `p2mrw1:<genesis>:<receiveStart>:<changeStart>:<receiveRoots>:<changeRoots>`.
+        Each branch contains 1 to 20 concatenated 32-byte witness program roots in lowercase hex.
+        The starts are zero-based decimal child indices. Returned paths use
+        `p2mr/0/index` for receive and `p2mr/1/index` for change. Balances, history and
+        UTXOs cover only the supplied page. Supply successive pages for wallet recovery.
+
         Note: usedTokens always reports the total number of used addresses for
         the XPUB, regardless of the tokens query filter.
 
@@ -2617,6 +2624,9 @@ components:
               type: integer
               minimum: 0
               description: Syscoin height corresponding to NEVM execution block one.
+            shrincsOwnerActive:
+              type: boolean
+              description: Whether the next block enforces experimental SHRINCS Sentry owner authorization on regtest.
             shrincsPaymentActive:
               type: boolean
               description: Whether the next block enforces experimental SHRINCS payment spends on regtest.

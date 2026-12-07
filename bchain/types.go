@@ -289,20 +289,36 @@ const (
 	P2SHWPKH
 	P2WPKH
 	P2TR
+	P2MR
 )
 
 // MaxXpubChangeIndexes limits how many change branches one xpub descriptor can
 // expand during account scans.
 const MaxXpubChangeIndexes = 10
 
+// AddressWindow holds public output scripts starting at the wallet's absolute child index.
+type AddressWindow struct {
+	Start   uint32
+	Scripts []AddressDescriptor
+}
+
 // XpubDescriptor contains parsed data from xpub descriptor
 type XpubDescriptor struct {
-	XpubDescriptor string      `ts_doc:"Full descriptor string including xpub and script type."`
-	Xpub           string      `ts_doc:"The xpub part itself extracted from the descriptor."`
-	Type           ScriptType  `ts_doc:"Parsed script type (P2PKH, P2WPKH, etc.)."`
-	Bip            string      `ts_doc:"BIP standard (e.g. BIP44) inferred from the descriptor."`
-	ChangeIndexes  []uint32    `ts_doc:"Indexes designated as change addresses."`
-	ExtKey         interface{} `ts_doc:"Extended key object parsed from xpub (implementation-specific)."`
+	Windows        []AddressWindow `json:"-"`
+	XpubDescriptor string          `ts_doc:"Full descriptor string including xpub and script type."`
+	Xpub           string          `ts_doc:"The xpub part itself extracted from the descriptor."`
+	Type           ScriptType      `ts_doc:"Parsed script type (P2PKH, P2WPKH, etc.)."`
+	Bip            string          `ts_doc:"BIP standard (e.g. BIP44) inferred from the descriptor."`
+	ChangeIndexes  []uint32        `ts_doc:"Indexes designated as change addresses."`
+	ExtKey         interface{}     `ts_doc:"Extended key object parsed from xpub (implementation-specific)."`
+}
+
+// AddressIndex maps a page-relative offset back to the wallet's child index.
+func (xd *XpubDescriptor) AddressIndex(branch, offset int) int {
+	if xd.Windows != nil {
+		return int(xd.Windows[branch].Start) + offset
+	}
+	return offset
 }
 
 // MempoolTxidEntries is array of MempoolTxidEntry

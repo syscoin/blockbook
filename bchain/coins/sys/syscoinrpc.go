@@ -63,6 +63,7 @@ func attachP2MRPaymentInfo(info *bchain.ChainInfo, response *btc.ResGetBlockChai
 		BridgeActivationHeight *uint32 `json:"bridgeActivationHeight"`
 		NEVMStartHeight        *uint32 `json:"nevmStartHeight"`
 		ShrincsPaymentActive   *bool   `json:"shrincsPaymentActive"`
+		ShrincsOwnerActive     *bool   `json:"shrincsOwnerActive"`
 		BridgeRequiresP2MR     *bool   `json:"bridgeRequiresP2MR"`
 	}
 	if json.Unmarshal(response.Result.P2MR, &payment) != nil || payment.PreparationActive == nil ||
@@ -77,7 +78,12 @@ func attachP2MRPaymentInfo(info *bchain.ChainInfo, response *btc.ResGetBlockChai
 		active := *payment.PreparationActive && info.Chain == "regtest"
 		payment.ShrincsPaymentActive = &active
 	}
+	if payment.ShrincsOwnerActive != nil {
+		active := *payment.ShrincsOwnerActive && payment.ShrincsPaymentActive != nil && *payment.ShrincsPaymentActive && info.Chain == "regtest" && *payment.PreparationActive
+		payment.ShrincsOwnerActive = &active
+	}
 	info.P2MR = &common.P2MRPaymentInfo{
+		ShrincsOwnerActive:     payment.ShrincsOwnerActive,
 		GenesisHash:            payment.GenesisHash,
 		NextBlockHeight:        payment.NextBlockHeight,
 		PreparationActive:      *payment.PreparationActive,

@@ -612,6 +612,8 @@ export interface P2MRPaymentInfo {
     nevmStartHeight?: number;
     /** Whether the next block enforces experimental SHRINCS payment spends on regtest. */
     shrincsPaymentActive?: boolean;
+    /** Whether the next block enforces experimental SHRINCS Sentry owner authorization on regtest. */
+    shrincsOwnerActive?: boolean;
     /** Whether the next block requires P2MR for Syscoin bridge payments. */
     bridgeRequiresP2MR?: boolean;
 }

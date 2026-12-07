@@ -268,6 +268,12 @@ func validateXpubScanLimits(xd *bchain.XpubDescriptor, gap int, maxDerivations i
 		return errors.Errorf("Xpub descriptor change index count %d exceeds limit %d", len(xd.ChangeIndexes), bchain.MaxXpubChangeIndexes)
 	}
 	derivations := len(xd.ChangeIndexes) * gap
+	if xd.Windows != nil {
+		derivations = 0
+		for _, window := range xd.Windows {
+			derivations += len(window.Scripts)
+		}
+	}
 	if derivations > maxDerivations {
 		return errors.Errorf("Xpub descriptor scan size %d exceeds limit %d", derivations, maxDerivations)
 	}
@@ -425,12 +431,23 @@ func (w *Worker) xpubScanAddresses(xd *bchain.XpubDescriptor, data *xpubData, ad
 		}
 	}
 	// derive new addresses as necessary
-	missing := len(addresses) - lastUsed
-	for missing < gap {
+	for {
 		from := len(addresses)
-		to := from + gap - missing
-		if to < minDerivedIndex {
-			to = minDerivedIndex
+		var to int
+		if xd.Windows != nil {
+			to = len(xd.Windows[change].Scripts)
+			if from >= to {
+				break
+			}
+		} else {
+			missing := from - lastUsed
+			if missing >= gap {
+				break
+			}
+			to = from + gap - missing
+			if to < minDerivedIndex {
+				to = minDerivedIndex
+			}
 		}
 		if total := derivedBefore + to; total > maxDerivations {
 			return 0, nil, errors.Errorf("Xpub descriptor scan size %d exceeds limit %d", total, maxDerivations)
@@ -450,7 +467,6 @@ func (w *Worker) xpubScanAddresses(xd *bchain.XpubDescriptor, data *xpubData, ad
 			}
 			addresses = append(addresses, ad)
 		}
-		missing = len(addresses) - lastUsed
 	}
 	return lastUsed, addresses, nil
 }
@@ -973,7 +989,7 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 				usedTokens++
 			}
 			if option > AccountDetailsBasic {
-				token := w.tokenFromXpubAddress(data, ad, int(xd.ChangeIndexes[ci]), i, option)
+				token := w.tokenFromXpubAddress(data, ad, int(xd.ChangeIndexes[ci]), xd.AddressIndex(ci, i), option)
 				if filter.TokensToReturn == TokensToReturnDerived ||
 					filter.TokensToReturn == TokensToReturnUsed && ad.balance != nil ||
 					filter.TokensToReturn == TokensToReturnNonzeroBalance && ad.balance != nil && !IsZeroBigInt(&ad.balance.BalanceSat) {
@@ -981,7 +997,7 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 				}
 				xpubAddresses[token.Name] = struct{}{}
 				// SYSCOIN: include SPT balances per derived XPUB address.
-				assetTokens, err := w.assetTokensFromXpubAddress(data, ad, int(xd.ChangeIndexes[ci]), i, option, xpubAssetMempool[string(ad.addrDesc)])
+				assetTokens, err := w.assetTokensFromXpubAddress(data, ad, int(xd.ChangeIndexes[ci]), xd.AddressIndex(ci, i), option, xpubAssetMempool[string(ad.addrDesc)])
 				if err != nil {
 					return nil, err
 				}
@@ -1073,7 +1089,7 @@ func (w *Worker) GetXpubUtxo(xpub string, onlyConfirmed bool, gap int) (Utxos, e
 			}
 			if len(utxos) > 0 {
 				// ci is the position in data.addresses, the derivation path needs the configured change index
-				t := w.tokenFromXpubAddress(data, ad, int(xd.ChangeIndexes[ci]), i, AccountDetailsTokens)
+				t := w.tokenFromXpubAddress(data, ad, int(xd.ChangeIndexes[ci]), xd.AddressIndex(ci, i), AccountDetailsTokens)
 				for j := range utxos {
 					a := &utxos[j]
 					a.Address = t.Name
