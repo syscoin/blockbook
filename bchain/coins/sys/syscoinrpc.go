@@ -37,10 +37,22 @@ func NewSyscoinRPC(config json.RawMessage, pushHandler func(notificationType bch
 
 func (b *SyscoinRPC) GetChainInfo() (*bchain.ChainInfo, error) {
 	info, err := b.BitcoinRPC.GetChainInfoWithExtras(attachP2MRPaymentInfo)
-	if err == nil && b.ChainConfig.CoinName == "Syscoin Regtest" && info.Chain != "regtest" {
+	if err != nil || b.ChainConfig.CoinName != "Syscoin Regtest" {
+		return info, err
+	}
+	if info.Chain != "regtest" {
 		return nil, fmt.Errorf("Syscoin Regtest requires a regtest backend, got %q", info.Chain)
 	}
-	return info, err
+	// Bitcoin-derived regtest networks share both the chain name and bcrt prefix.
+	const genesis = "28a2c2d251f46fac05ade79085cbcb2ae4ec67ea24f1f1c7b40a348c00521194"
+	blockZero, err := b.GetBlockHash(0)
+	if err != nil {
+		return nil, err
+	}
+	if blockZero != genesis || (info.P2MR != nil && info.P2MR.GenesisHash != genesis) {
+		return nil, fmt.Errorf("Syscoin Regtest backend genesis does not match")
+	}
+	return info, nil
 }
 
 func attachP2MRPaymentInfo(info *bchain.ChainInfo, response *btc.ResGetBlockChainInfo) {

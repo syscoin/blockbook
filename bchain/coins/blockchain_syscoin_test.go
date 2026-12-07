@@ -33,6 +33,32 @@ func TestSyscoinRegtestRejectsMainBackend(t *testing.T) {
 	}
 }
 
+func TestSyscoinRegtestRejectsForeignGenesis(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Method string `json:"method"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			return
+		}
+		if request.Method == "getblockhash" {
+			_, _ = w.Write([]byte(`{"result":"foreign-genesis"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"result":{"chain":"regtest"}}`))
+	}))
+	defer backend.Close()
+	config, _ := json.Marshal(map[string]string{"coin_name": "Syscoin Regtest", "rpc_url": backend.URL})
+	chain, err := BlockChainFactories["Syscoin Regtest"](config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chain.GetChainInfo(); err == nil || !strings.Contains(err.Error(), "genesis does not match") {
+		t.Fatalf("wrong-genesis result: %v", err)
+	}
+}
+
 func TestSyscoinBroadcastOptionsThroughMetrics(t *testing.T) {
 	for _, coin := range []string{"Syscoin", "Syscoin Testnet", "Syscoin Regtest"} {
 		t.Run(coin, func(t *testing.T) {
