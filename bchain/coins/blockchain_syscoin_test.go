@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -17,8 +18,23 @@ import (
 	"github.com/trezor/blockbook/common"
 )
 
+func TestSyscoinRegtestRejectsMainBackend(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"result":{"chain":"main"}}`))
+	}))
+	defer backend.Close()
+	config, _ := json.Marshal(map[string]string{"coin_name": "Syscoin Regtest", "rpc_url": backend.URL})
+	chain, err := BlockChainFactories["Syscoin Regtest"](config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chain.GetChainInfo(); err == nil || !strings.Contains(err.Error(), "requires a regtest backend") {
+		t.Fatalf("wrong-chain result: %v", err)
+	}
+}
+
 func TestSyscoinBroadcastOptionsThroughMetrics(t *testing.T) {
-	for _, coin := range []string{"Syscoin", "Syscoin Testnet"} {
+	for _, coin := range []string{"Syscoin", "Syscoin Testnet", "Syscoin Regtest"} {
 		t.Run(coin, func(t *testing.T) {
 			requests := make(chan []string, 3)
 			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

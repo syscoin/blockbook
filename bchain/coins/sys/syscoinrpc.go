@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 
 	"github.com/golang/glog"
 	"github.com/trezor/blockbook/bchain"
@@ -35,7 +36,11 @@ func NewSyscoinRPC(config json.RawMessage, pushHandler func(notificationType bch
 }
 
 func (b *SyscoinRPC) GetChainInfo() (*bchain.ChainInfo, error) {
-	return b.BitcoinRPC.GetChainInfoWithExtras(attachP2MRPaymentInfo)
+	info, err := b.BitcoinRPC.GetChainInfoWithExtras(attachP2MRPaymentInfo)
+	if err == nil && b.ChainConfig.CoinName == "Syscoin Regtest" && info.Chain != "regtest" {
+		return nil, fmt.Errorf("Syscoin Regtest requires a regtest backend, got %q", info.Chain)
+	}
+	return info, err
 }
 
 func attachP2MRPaymentInfo(info *bchain.ChainInfo, response *btc.ResGetBlockChainInfo) {

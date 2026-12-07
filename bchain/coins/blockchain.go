@@ -161,6 +161,7 @@ func init() {
 	// SYSCOIN
 	BlockChainFactories["Syscoin"] = sys.NewSyscoinRPC
 	BlockChainFactories["Syscoin Testnet"] = sys.NewSyscoinRPC
+	BlockChainFactories["Syscoin Regtest"] = sys.NewSyscoinRPC
 }
 
 type metricsSetter interface {
