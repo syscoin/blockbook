@@ -39,8 +39,9 @@ type P2MRPaymentInfo struct {
 	PreparationActive      bool    `json:"preparationActive" ts_doc:"Whether P2MR payment spends are active for this next block."`
 	BridgeActivationHeight *uint32 `json:"bridgeActivationHeight,omitempty" ts_doc:"Syscoin bridge fork height, or zero when disabled."`
 	NEVMStartHeight        *uint32 `json:"nevmStartHeight,omitempty" ts_doc:"Syscoin height corresponding to NEVM execution block one."`
-	ShrincsPaymentActive   *bool   `json:"shrincsPaymentActive,omitempty" ts_doc:"Whether the next block enforces experimental SHRINCS payment spends on regtest."`
-	ShrincsOwnerActive     *bool   `json:"shrincsOwnerActive,omitempty" ts_doc:"Whether the next block enforces experimental SHRINCS Sentry owner authorization on regtest."`
+	ShrincsPaymentActive   *bool   `json:"shrincsPaymentActive,omitempty" ts_doc:"Whether the next block enforces SHA-256 SHRINCS payment spends."`
+	PaymentSignatureSuite  string  `json:"paymentSignatureSuite,omitempty" ts_doc:"Recognized active next-block payment signature suite."`
+	ShrincsOwnerActive     *bool   `json:"shrincsOwnerActive,omitempty" ts_doc:"Whether the next block enforces SHRINCS Sentry owner authorization."`
 	BridgeRequiresP2MR     *bool   `json:"bridgeRequiresP2MR,omitempty" ts_doc:"Whether the next block requires P2MR for Syscoin bridge payments."`
 }
 

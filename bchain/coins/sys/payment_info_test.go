@@ -100,51 +100,54 @@ func TestBridgeHeightStatus(t *testing.T) {
 }
 
 func TestShrincsPaymentCapability(t *testing.T) {
+	const main = "0000022642db0346b6e01c2a397471f4f12e65d4f4251ec96c1f85367a61a7ab"
+	const test = "0000066e1a6b9cfeac8295dce0cc8d9170690a74bc4878cf8a0b412554f5c222"
+	const regtest = "28a2c2d251f46fac05ade79085cbcb2ae4ec67ea24f1f1c7b40a348c00521194"
+	const suite = `,"paymentSignatureSuite":"shrincs-sha256-v1"`
+	const active = `,"shrincsPaymentActive":true`
+	const inactive = `,"shrincsPaymentActive":false`
+	const owner = `,"shrincsOwnerActive":true`
 	for _, c := range []struct {
-		chain, prep, field, want string
+		name, chain, genesis, prep, fields, wantPayment, wantOwner string
 	}{
-		{"regtest", "true", "", ""},
-		{"regtest", "true", ",\"shrincsPaymentActive\":false", "false"},
-		{"regtest", "true", ",\"shrincsPaymentActive\":true", "true"},
-		{"regtest", "false", ",\"shrincsPaymentActive\":true", "false"},
-		{"main", "true", ",\"shrincsPaymentActive\":true", "false"},
-		{"test", "true", ",\"shrincsPaymentActive\":true", "false"},
-		{"signet", "true", ",\"shrincsPaymentActive\":true", "false"},
+		{"main", "main", main, "true", active + suite, "true", ""},
+		{"test", "test", test, "true", active + suite + owner, "true", "true"},
+		{"regtest", "regtest", regtest, "true", active + suite + owner, "true", "true"},
+		{"no preparation", "main", main, "false", active + suite + owner, "false", "false"},
+		{"payment not active", "main", main, "true", inactive + suite + owner, "false", "false"},
+		{"wrong genesis", "main", test, "true", active + suite + owner, "false", "false"},
+		{"unrecognized chain", "signet", test, "true", active + suite, "false", ""},
+		{"legacy boolean", "regtest", regtest, "true", active + owner, "false", "false"},
+		{"unrecognized suite", "main", main, "true", active + `,"paymentSignatureSuite":"different"`, "false", ""},
+		{"suite without activation", "main", main, "true", suite + owner, "", "false"},
+		{"older Core", "main", main, "true", "", "", ""},
 	} {
-		info := &bchain.ChainInfo{Chain: c.chain, Blocks: 157}
-		response := &btc.ResGetBlockChainInfo{}
-		response.Result.P2MR = json.RawMessage(`{"genesisHash":"` + strings.Repeat("31", 32) + `","nextBlockHeight":158,"preparationActive":` + c.prep + c.field + `}`)
-		attachP2MRPaymentInfo(info, response)
-		data, err := json.Marshal(info.P2MR)
-		if err != nil || info.P2MR == nil {
-			t.Fatalf("missing base status for %+v: %v", c, err)
-		}
-		var wire map[string]json.RawMessage
-		if err := json.Unmarshal(data, &wire); err != nil {
-			t.Fatal(err)
-		}
-		if got := string(wire["shrincsPaymentActive"]); got != c.want {
-			t.Fatalf("%+v: got %q", c, got)
-		}
-	}
-}
-
-func TestShrincsOwnerRequiresPaymentAndExplicitOwnerActivation(t *testing.T) {
-	for _, tc := range []struct {
-		chain, extra string
-		want         bool
-	}{
-		{"regtest", `,"shrincsPaymentActive":true,"shrincsOwnerActive":true`, true},
-		{"regtest", `,"shrincsPaymentActive":false,"shrincsOwnerActive":true`, false},
-		{"regtest", `,"shrincsOwnerActive":true`, false},
-		{"main", `,"shrincsPaymentActive":true,"shrincsOwnerActive":true`, false},
-	} {
-		info := &bchain.ChainInfo{Blocks: 157, Chain: tc.chain}
-		response := &btc.ResGetBlockChainInfo{}
-		response.Result.P2MR = json.RawMessage(`{"genesisHash":"28a2c2d251f46fac05ade79085cbcb2ae4ec67ea24f1f1c7b40a348c00521194","nextBlockHeight":158,"preparationActive":true` + tc.extra + "}")
-		attachP2MRPaymentInfo(info, response)
-		if info.P2MR == nil || info.P2MR.ShrincsOwnerActive == nil || *info.P2MR.ShrincsOwnerActive != tc.want {
-			t.Fatal(tc)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			info := &bchain.ChainInfo{Chain: c.chain, Blocks: 157}
+			response := &btc.ResGetBlockChainInfo{}
+			response.Result.P2MR = json.RawMessage(`{"genesisHash":"` + c.genesis + `","nextBlockHeight":158,"preparationActive":` + c.prep + c.fields + `}`)
+			attachP2MRPaymentInfo(info, response)
+			if info.P2MR == nil {
+				t.Fatal("missing base payment status")
+			}
+			data, err := json.Marshal(info.P2MR)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire map[string]json.RawMessage
+			if err := json.Unmarshal(data, &wire); err != nil {
+				t.Fatal(err)
+			}
+			if string(wire["shrincsPaymentActive"]) != c.wantPayment || string(wire["shrincsOwnerActive"]) != c.wantOwner {
+				t.Fatalf("unexpected activation: %s", data)
+			}
+			wantSuite := ""
+			if c.wantPayment == "true" {
+				wantSuite = `"shrincs-sha256-v1"`
+			}
+			if string(wire["paymentSignatureSuite"]) != wantSuite {
+				t.Fatalf("unexpected payment suite: %s", data)
+			}
+		})
 	}
 }

@@ -2626,10 +2626,13 @@ components:
               description: Syscoin height corresponding to NEVM execution block one.
             shrincsOwnerActive:
               type: boolean
-              description: Whether the next block enforces experimental SHRINCS Sentry owner authorization on regtest.
+              description: Whether the next block enforces SHRINCS Sentry owner authorization.
             shrincsPaymentActive:
               type: boolean
-              description: Whether the next block enforces experimental SHRINCS payment spends on regtest.
+              description: Whether the next block enforces SHA-256 SHRINCS payment spends.
+            paymentSignatureSuite:
+              type: string
+              description: Recognized active next-block payment signature suite.
             bridgeRequiresP2MR:
               type: boolean
               description: Whether the next block requires P2MR for Syscoin bridge payments.
