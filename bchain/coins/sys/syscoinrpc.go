@@ -72,16 +72,17 @@ func syscoinPaymentGenesis(chain string) string {
 }
 
 func attachP2MRPaymentInfo(info *bchain.ChainInfo, response *btc.ResGetBlockChainInfo) {
+	info.P2MR = nil
 	var payment struct {
-		GenesisHash            string  `json:"genesisHash"`
-		NextBlockHeight        int     `json:"nextBlockHeight"`
-		PreparationActive      *bool   `json:"preparationActive"`
-		BridgeActivationHeight *uint32 `json:"bridgeActivationHeight"`
-		NEVMStartHeight        *uint32 `json:"nevmStartHeight"`
-		ShrincsPaymentActive   *bool   `json:"shrincsPaymentActive"`
-		PaymentSignatureSuite  string  `json:"paymentSignatureSuite"`
-		ShrincsOwnerActive     *bool   `json:"shrincsOwnerActive"`
-		BridgeRequiresP2MR     *bool   `json:"bridgeRequiresP2MR"`
+		GenesisHash            string          `json:"genesisHash"`
+		NextBlockHeight        int             `json:"nextBlockHeight"`
+		PreparationActive      *bool           `json:"preparationActive"`
+		BridgeActivationHeight *uint32         `json:"bridgeActivationHeight"`
+		NEVMStartHeight        *uint32         `json:"nevmStartHeight"`
+		ShrincsPaymentActive   json.RawMessage `json:"shrincsPaymentActive"`
+		PaymentSignatureSuite  json.RawMessage `json:"paymentSignatureSuite"`
+		ShrincsOwnerActive     *bool           `json:"shrincsOwnerActive"`
+		BridgeRequiresP2MR     *bool           `json:"bridgeRequiresP2MR"`
 	}
 	if json.Unmarshal(response.Result.P2MR, &payment) != nil || payment.PreparationActive == nil ||
 		payment.NextBlockHeight <= 0 || payment.NextBlockHeight-1 != info.Blocks {
@@ -91,15 +92,31 @@ func attachP2MRPaymentInfo(info *bchain.ChainInfo, response *btc.ResGetBlockChai
 	if err != nil || len(hash) != 32 {
 		return
 	}
-	genesis := syscoinPaymentGenesis(info.Chain)
-	shrincsActive := *payment.PreparationActive && genesis != "" && payment.GenesisHash == genesis &&
-		payment.PaymentSignatureSuite == shrincsPaymentSignatureSuite &&
-		payment.ShrincsPaymentActive != nil && *payment.ShrincsPaymentActive
-	if payment.ShrincsPaymentActive != nil {
-		payment.ShrincsPaymentActive = &shrincsActive
+	var paymentActive *bool
+	if len(payment.ShrincsPaymentActive) != 0 {
+		var active bool
+		switch string(payment.ShrincsPaymentActive) {
+		case "true":
+			active = true
+		case "false":
+		default:
+			return
+		}
+		paymentActive = &active
 	}
-	if !shrincsActive {
-		payment.PaymentSignatureSuite = ""
+	var signatureSuite string
+	if len(payment.PaymentSignatureSuite) != 0 &&
+		(json.Unmarshal(payment.PaymentSignatureSuite, &signatureSuite) != nil || signatureSuite != shrincsPaymentSignatureSuite) {
+		return
+	}
+	shrincsActive := paymentActive != nil && *paymentActive
+	if shrincsActive || signatureSuite != "" {
+		// Never translate an active, unknown or contradictory capability into
+		// an explicit legacy result; consumers must fail closed on no snapshot.
+		genesis := syscoinPaymentGenesis(info.Chain)
+		if !shrincsActive || signatureSuite == "" || !*payment.PreparationActive || genesis == "" || payment.GenesisHash != genesis {
+			return
+		}
 	}
 	if payment.ShrincsOwnerActive != nil {
 		active := shrincsActive && *payment.ShrincsOwnerActive
@@ -112,8 +129,8 @@ func attachP2MRPaymentInfo(info *bchain.ChainInfo, response *btc.ResGetBlockChai
 		PreparationActive:      *payment.PreparationActive,
 		BridgeActivationHeight: payment.BridgeActivationHeight,
 		NEVMStartHeight:        payment.NEVMStartHeight,
-		ShrincsPaymentActive:   payment.ShrincsPaymentActive,
-		PaymentSignatureSuite:  payment.PaymentSignatureSuite,
+		ShrincsPaymentActive:   paymentActive,
+		PaymentSignatureSuite:  signatureSuite,
 		BridgeRequiresP2MR:     payment.BridgeRequiresP2MR,
 	}
 }
