@@ -4,6 +4,14 @@ Syscoin uses the standard Blockbook API V2 shape for base coin transactions and
 extends it only where Syscoin Platform Token (SPT), NEVM bridge, or Syscoin Core
 RPC behavior differs from ordinary Bitcoin-like chains.
 
+## P2MR watch pages
+
+A payment watch page can include up to 20 receive and 20 change roots. Account
+and UTXO queries that include pending transactions scan up to 4,096 mempool
+outpoints across those roots. Repeated entries for a transaction count toward
+the limit. If the page exceeds the limit, the entire request fails. Query fewer
+roots, query the address directly, or request confirmed data only.
+
 ## Transactions and UTXOs
 
 SPT-aware inputs, outputs, and UTXOs include `assetInfo` when the indexed value

@@ -2,11 +2,14 @@ package syscoin
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 
 	"github.com/golang/glog"
 	"github.com/trezor/blockbook/bchain"
 	"github.com/trezor/blockbook/bchain/coins/btc"
+	"github.com/trezor/blockbook/common"
 )
 
 // SyscoinRPC is an interface to JSON-RPC bitcoind service
@@ -30,6 +33,89 @@ func NewSyscoinRPC(config json.RawMessage, pushHandler func(notificationType bch
 	s.ChainConfig.SupportsEstimateFee = false
 
 	return s, nil
+}
+
+func (b *SyscoinRPC) GetChainInfo() (*bchain.ChainInfo, error) {
+	info, err := b.BitcoinRPC.GetChainInfoWithExtras(attachP2MRPaymentInfo)
+	if err != nil || b.ChainConfig.CoinName != "Syscoin Regtest" {
+		return info, err
+	}
+	if info.Chain != "regtest" {
+		return nil, fmt.Errorf("Syscoin Regtest requires a regtest backend, got %q", info.Chain)
+	}
+	// Bitcoin-derived regtest networks share both the chain name and bcrt prefix.
+	genesis := syscoinPaymentGenesis(info.Chain)
+	blockZero, err := b.GetBlockHash(0)
+	if err != nil {
+		return nil, err
+	}
+	if blockZero != genesis || (info.P2MR != nil && info.P2MR.GenesisHash != genesis) {
+		return nil, fmt.Errorf("Syscoin Regtest backend genesis does not match")
+	}
+	return info, nil
+}
+
+const shrincsPaymentSignatureSuite = "shrincs-sha256-v1"
+
+// The relay only advertises recognized release rules for the selected Syscoin chain.
+func syscoinPaymentGenesis(chain string) string {
+	switch chain {
+	case "main":
+		return "0000022642db0346b6e01c2a397471f4f12e65d4f4251ec96c1f85367a61a7ab"
+	case "test":
+		return "0000066e1a6b9cfeac8295dce0cc8d9170690a74bc4878cf8a0b412554f5c222"
+	case "regtest":
+		return "28a2c2d251f46fac05ade79085cbcb2ae4ec67ea24f1f1c7b40a348c00521194"
+	default:
+		return ""
+	}
+}
+
+func attachP2MRPaymentInfo(info *bchain.ChainInfo, response *btc.ResGetBlockChainInfo) {
+	var payment struct {
+		GenesisHash            string  `json:"genesisHash"`
+		NextBlockHeight        int     `json:"nextBlockHeight"`
+		PreparationActive      *bool   `json:"preparationActive"`
+		BridgeActivationHeight *uint32 `json:"bridgeActivationHeight"`
+		NEVMStartHeight        *uint32 `json:"nevmStartHeight"`
+		ShrincsPaymentActive   *bool   `json:"shrincsPaymentActive"`
+		PaymentSignatureSuite  string  `json:"paymentSignatureSuite"`
+		ShrincsOwnerActive     *bool   `json:"shrincsOwnerActive"`
+		BridgeRequiresP2MR     *bool   `json:"bridgeRequiresP2MR"`
+	}
+	if json.Unmarshal(response.Result.P2MR, &payment) != nil || payment.PreparationActive == nil ||
+		payment.NextBlockHeight <= 0 || payment.NextBlockHeight-1 != info.Blocks {
+		return
+	}
+	hash, err := hex.DecodeString(payment.GenesisHash)
+	if err != nil || len(hash) != 32 {
+		return
+	}
+	genesis := syscoinPaymentGenesis(info.Chain)
+	shrincsActive := *payment.PreparationActive && genesis != "" && payment.GenesisHash == genesis &&
+		payment.PaymentSignatureSuite == shrincsPaymentSignatureSuite &&
+		payment.ShrincsPaymentActive != nil && *payment.ShrincsPaymentActive
+	if payment.ShrincsPaymentActive != nil {
+		payment.ShrincsPaymentActive = &shrincsActive
+	}
+	if !shrincsActive {
+		payment.PaymentSignatureSuite = ""
+	}
+	if payment.ShrincsOwnerActive != nil {
+		active := shrincsActive && *payment.ShrincsOwnerActive
+		payment.ShrincsOwnerActive = &active
+	}
+	info.P2MR = &common.P2MRPaymentInfo{
+		ShrincsOwnerActive:     payment.ShrincsOwnerActive,
+		GenesisHash:            payment.GenesisHash,
+		NextBlockHeight:        payment.NextBlockHeight,
+		PreparationActive:      *payment.PreparationActive,
+		BridgeActivationHeight: payment.BridgeActivationHeight,
+		NEVMStartHeight:        payment.NEVMStartHeight,
+		ShrincsPaymentActive:   payment.ShrincsPaymentActive,
+		PaymentSignatureSuite:  payment.PaymentSignatureSuite,
+		BridgeRequiresP2MR:     payment.BridgeRequiresP2MR,
+	}
 }
 
 func (b *SyscoinRPC) Shutdown(ctx context.Context) error {

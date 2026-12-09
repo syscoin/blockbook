@@ -96,6 +96,10 @@ func (m *tronTestMempool) GetAddrDescTransactions(addrDesc bchain.AddressDescrip
 	return nil, nil
 }
 
+func (m *tronTestMempool) GetAddrDescTransactionsBounded(addrDesc bchain.AddressDescriptor, budget *bchain.MempoolOutpointBudget) ([]bchain.Outpoint, error) {
+	return nil, nil
+}
+
 func (m *tronTestMempool) GetAllEntries() bchain.MempoolTxidEntries {
 	entries := make(bchain.MempoolTxidEntries, 0, len(m.txTimes))
 	for txid, firstSeen := range m.txTimes {
