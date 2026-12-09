@@ -109,26 +109,42 @@ func TestShrincsPaymentCapability(t *testing.T) {
 	const owner = `,"shrincsOwnerActive":true`
 	for _, c := range []struct {
 		name, chain, genesis, prep, fields, wantPayment, wantOwner string
+		recognized                                                 bool
 	}{
-		{"main", "main", main, "true", active + suite, "true", ""},
-		{"test", "test", test, "true", active + suite + owner, "true", "true"},
-		{"regtest", "regtest", regtest, "true", active + suite + owner, "true", "true"},
-		{"no preparation", "main", main, "false", active + suite + owner, "false", "false"},
-		{"payment not active", "main", main, "true", inactive + suite + owner, "false", "false"},
-		{"wrong genesis", "main", test, "true", active + suite + owner, "false", "false"},
-		{"unrecognized chain", "signet", test, "true", active + suite, "false", ""},
-		{"legacy boolean", "regtest", regtest, "true", active + owner, "false", "false"},
-		{"unrecognized suite", "main", main, "true", active + `,"paymentSignatureSuite":"different"`, "false", ""},
-		{"suite without activation", "main", main, "true", suite + owner, "", "false"},
-		{"older Core", "main", main, "true", "", "", ""},
+		{"main", "main", main, "true", active + suite, "true", "", true},
+		{"test", "test", test, "true", active + suite + owner, "true", "true", true},
+		{"regtest", "regtest", regtest, "true", active + suite + owner, "true", "true", true},
+		{"legacy false", "main", main, "true", inactive, "false", "", true},
+		{"older Core", "main", main, "true", "", "", "", true},
+		{"no preparation", "main", main, "false", active + suite + owner, "", "", false},
+		{"payment not active", "main", main, "true", inactive + suite + owner, "", "", false},
+		{"wrong genesis", "main", test, "true", active + suite + owner, "", "", false},
+		{"unrecognized chain", "signet", test, "true", active + suite, "", "", false},
+		{"legacy boolean", "regtest", regtest, "true", active + owner, "", "", false},
+		{"active without suite", "main", main, "true", active, "", "", false},
+		{"unrecognized suite", "main", main, "true", active + `,"paymentSignatureSuite":"different"`, "", "", false},
+		{"suite without activation", "main", main, "true", suite + owner, "", "", false},
+		{"explicit empty suite", "main", main, "true", inactive + `,"paymentSignatureSuite":""`, "", "", false},
+		{"null activation", "main", main, "true", `,"shrincsPaymentActive":null`, "", "", false},
+		{"null suite", "main", main, "true", inactive + `,"paymentSignatureSuite":null`, "", "", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			info := &bchain.ChainInfo{Chain: c.chain, Blocks: 157}
 			response := &btc.ResGetBlockChainInfo{}
-			response.Result.P2MR = json.RawMessage(`{"genesisHash":"` + c.genesis + `","nextBlockHeight":158,"preparationActive":` + c.prep + c.fields + `}`)
+			// A false bridge activation must not make an unverifiable payment
+			// profile look like explicit legacy, even after a good prior snapshot.
+			response.Result.P2MR = json.RawMessage(`{"genesisHash":"` + c.genesis + `","nextBlockHeight":158,"preparationActive":true` + suite + active + `}`)
 			attachP2MRPaymentInfo(info, response)
+			response.Result.P2MR = json.RawMessage(`{"genesisHash":"` + c.genesis + `","nextBlockHeight":158,"bridgeRequiresP2MR":false,"preparationActive":` + c.prep + c.fields + `}`)
+			attachP2MRPaymentInfo(info, response)
+			if !c.recognized {
+				if info.P2MR != nil {
+					t.Fatalf("unverifiable payment profile advertised as usable: %+v", info.P2MR)
+				}
+				return
+			}
 			if info.P2MR == nil {
-				t.Fatal("missing base payment status")
+				t.Fatal("missing expected payment status")
 			}
 			data, err := json.Marshal(info.P2MR)
 			if err != nil {
