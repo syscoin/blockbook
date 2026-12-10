@@ -64,3 +64,21 @@ func TestJSONHandlerRedactsProviderURLFromClientError(t *testing.T) {
 		})
 	}
 }
+
+func TestJSONHandlerWatchMempoolFailureIsRetryable(t *testing.T) {
+	for _, failure := range []error{api.ErrWatchMempoolUnavailable, api.ErrWatchMempoolChanged} {
+		h := &htmlTemplates[TemplateData]{}
+		handler := h.jsonHandler(func(_ *http.Request, _ int) (interface{}, error) {
+			return nil, failure
+		}, apiV2)
+		w := httptest.NewRecorder()
+		handler(w, httptest.NewRequest(http.MethodGet, "/api/v2/xpub/fixture", nil))
+		if w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want %d", w.Code, http.StatusServiceUnavailable)
+		}
+		var decoded map[string]string
+		if err := json.Unmarshal(w.Body.Bytes(), &decoded); err != nil || len(decoded) != 1 || decoded["error"] != failure.Error() {
+			t.Fatalf("expected no partial page, got %q (err %v)", w.Body.String(), err)
+		}
+	}
+}
