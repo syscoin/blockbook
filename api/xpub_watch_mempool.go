@@ -2,11 +2,18 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"math/big"
 	"sort"
 
 	"github.com/golang/glog"
 	"github.com/trezor/blockbook/bchain"
+)
+
+// Watch-page failures are distinct from invalid descriptors and should be retried.
+var (
+	ErrWatchMempoolUnavailable = NewAPIError("Watch account mempool unavailable; retry the page", true)
+	ErrWatchMempoolChanged     = NewAPIError("Watch account mempool changed; retry the page", true)
 )
 
 // Status, filters, and account-wide balances need all matching pending transactions,
@@ -39,8 +46,17 @@ func (b *watchMempoolHydrationBudget) charge(tx *bchain.Tx) error {
 // body before materializing rich API records or resolving input prevouts.
 func (w *Worker) loadWatchMempoolTx(txid string, budget *watchMempoolHydrationBudget, aliases map[string]struct{}) (*Tx, error) {
 	tx, height, err := w.txCache.GetTransaction(txid)
-	if err != nil || tx == nil {
+	// Only an explicit missing transaction or a mined transaction can be
+	// excluded from the pending totals. In particular a prevout or RPC
+	// failure must not be mistaken for eviction.
+	if errors.Is(err, bchain.ErrTxNotFound) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
+	}
+	if tx == nil {
+		return nil, errors.New("missing transaction lookup result")
 	}
 	if tx.Confirmations != 0 {
 		return nil, nil
@@ -90,10 +106,10 @@ func (w *Worker) collectWatchMempool(xd *bchain.XpubDescriptor, data *xpubData, 
 		}
 		if err != nil {
 			glog.Warning("GetTransaction in watch mempool: ", err)
-			continue
+			return nil, 0, ErrWatchMempoolUnavailable
 		}
 		if tx == nil {
-			continue // Confirmed after the mempool snapshot or no longer available.
+			continue // Confirmed after the snapshot or explicitly not found.
 		}
 		if filter.AssetsMask != bchain.AllMask {
 			mask := assetMaskFromVersion(w.chainParser, tx.Version)

@@ -3,6 +3,7 @@
 package api
 
 import (
+	"errors"
 	"math/big"
 	"strings"
 	"testing"
@@ -123,10 +124,14 @@ type watchPagingChain struct {
 	*pagingChain
 	loads          map[string]int
 	dropSecondLoad string
+	lookupErrors   map[string]error
 }
 
 func (c *watchPagingChain) GetTransaction(txid string) (*bchain.Tx, error) {
 	c.loads[txid]++
+	if err := c.lookupErrors[txid]; err != nil {
+		return nil, err
+	}
 	if txid == c.dropSecondLoad && c.loads[txid] == 2 {
 		return nil, bchain.ErrTxNotFound
 	}
@@ -194,10 +199,33 @@ func TestP2MRWatchRichHistoryPages(t *testing.T) {
 	require.Equal(t, "20", ids.UnconfirmedBalanceSat.String())
 	require.Equal(t, map[string]int{first: 1, second: 1}, chain.loads) // No rich reload.
 
+	// An off-page transaction still contributes to the exact pending aggregate.
+	// If the lookup is indeterminate, return no aggregate or partial page.
+	chain.lookupErrors = map[string]error{second: errors.New("temporary backend failure")}
+	for _, detail := range []AccountDetails{AccountDetailsTxHistoryLight, AccountDetailsTxidHistory} {
+		addr, err := w.GetXpubAddress(desc, 1, 1, detail, nil, 0, "")
+		require.ErrorIs(t, err, ErrWatchMempoolUnavailable)
+		require.Nil(t, addr)
+	}
+
+	// An explicit missing result is distinct from an indeterminate lookup:
+	// a stale mempool index reference must not count as a live pending tx.
+	chain.lookupErrors[second] = bchain.ErrTxNotFound
+	addr, err := w.GetXpubAddress(desc, 1, 1, AccountDetailsTxHistoryLight, nil, 0, "")
+	require.NoError(t, err)
+	require.Equal(t, 2, addr.TotalPages)
+	require.Equal(t, 1, addr.UnconfirmedTxs)
+	require.Equal(t, "-10", addr.UnconfirmedBalanceSat.String())
+	require.Len(t, addr.Transactions, 1)
+	require.Equal(t, first, addr.Transactions[0].Txid)
+	delete(chain.lookupErrors, second)
+
+	// The same explicit missing result on the second pass requires a retry:
+	// the balance and ordering were computed with that transaction present.
 	clear(chain.loads)
 	chain.dropSecondLoad = first
-	addr, err := w.GetXpubAddress(desc, 1, 1, AccountDetailsTxHistoryLight, nil, 0, "")
-	require.ErrorContains(t, err, "mempool changed")
+	addr, err = w.GetXpubAddress(desc, 1, 1, AccountDetailsTxHistoryLight, nil, 0, "")
+	require.ErrorIs(t, err, ErrWatchMempoolChanged)
 	require.Nil(t, addr) // Do not return a misleading shortened page.
 }
 

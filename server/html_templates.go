@@ -120,7 +120,9 @@ func (s *htmlTemplates[TD]) jsonHandler(handler func(r *http.Request, apiVersion
 		}
 		data, err = handler(r, apiVersion)
 		if err != nil || data == nil {
-			if apiErr, ok := err.(*api.APIError); ok {
+			if err == api.ErrWatchMempoolUnavailable || err == api.ErrWatchMempoolChanged {
+				data = jsonError{err.Error(), http.StatusServiceUnavailable}
+			} else if apiErr, ok := err.(*api.APIError); ok {
 				// the client sees this text on both branches, so it must not carry a backend URL
 				text := api.RedactAPIError(apiErr).Error()
 				if apiErr.Public {

@@ -999,8 +999,12 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 					if err == ErrWatchPageTooLarge {
 						return nil, err
 					}
-					if err != nil || tx == nil || tx.Confirmations != 0 {
-						return nil, NewAPIError("Watch account mempool changed; retry the page", true)
+					if err != nil {
+						glog.Warning("GetTransaction in watch history page: ", err)
+						return nil, ErrWatchMempoolUnavailable
+					}
+					if tx == nil || tx.Confirmations != 0 {
+						return nil, ErrWatchMempoolChanged
 					}
 					// Pin the response timestamp to the observation used for ordering.
 					tx.Blocktime = int64(entry.Time)
