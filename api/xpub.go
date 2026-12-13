@@ -791,10 +791,6 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 		// SYSCOIN: An omitted filter includes every asset transaction type.
 		filter = &AddressFilter{Vout: AddressFilterVoutOff, AssetsMask: bchain.AllMask}
 	}
-	type mempoolMap struct {
-		tx          *Tx
-		inputOutput byte
-	}
 	var (
 		txc            xpubTxids
 		txmMap         map[string]*Tx
@@ -870,8 +866,14 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 	addresses := w.newAddressesMapForAliases()
 	xpubAssetMempool := make(map[string]map[string]*syscoinTokenMempoolInfo) // SYSCOIN
 	// process mempool, only if ToHeight is not specified
-	if filter.ToHeight == 0 && !filter.OnlyConfirmed {
-		mempoolBudget := watchMempoolBudget(xd)
+	var watchBudget *watchMempoolHydrationBudget
+	if filter.ToHeight == 0 && !filter.OnlyConfirmed && xd.Windows != nil {
+		watchBudget = newWatchMempoolHydrationBudget()
+		mempoolEntries, unconfirmedTxs, err = w.collectWatchMempool(xd, data, option, filter, xpubMempoolTxidFilter, watchBudget, &uBalSat, xpubAssetMempool)
+		if err != nil {
+			return nil, err
+		}
+	} else if filter.ToHeight == 0 && !filter.OnlyConfirmed {
 		txmMap = make(map[string]*Tx)
 		// SYSCOIN: Count transactions once while retaining per-address balance updates.
 		countedMempoolTxs := make(map[string]struct{})
@@ -880,7 +882,7 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 		for _, da := range data.addresses {
 			for i := range da {
 				ad := &da[i]
-				newTxids, _, err := w.xpubGetAddressTxids(ad.addrDesc, true, 0, 0, maxInt, nil, mempoolBudget)
+				newTxids, _, err := w.xpubGetAddressTxids(ad.addrDesc, true, 0, 0, maxInt, nil, nil)
 				if err != nil {
 					return nil, err
 				}
@@ -990,10 +992,27 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 		for _, entry := range mempoolEntries[mempoolFrom:mempoolTo] {
 			if option == AccountDetailsTxidHistory {
 				txids = append(txids, entry.Txid)
-			} else if option == AccountDetailsTxHistorySummary {
-				txs = append(txs, w.summarizeTxForAccount(txmMap[entry.Txid], accountAddrDescs)) // SYSCOIN
-			} else if option >= AccountDetailsTxHistoryLight {
-				txs = append(txs, txmMap[entry.Txid])
+			} else {
+				tx := txmMap[entry.Txid]
+				if watchBudget != nil {
+					tx, err = w.loadWatchMempoolTx(entry.Txid, watchBudget, addresses)
+					if err == ErrWatchPageTooLarge {
+						return nil, err
+					}
+					if err != nil {
+						glog.Warning("GetTransaction in watch history page: ", err)
+						return nil, ErrWatchMempoolUnavailable
+					}
+					if tx == nil || tx.Confirmations != 0 {
+						return nil, ErrWatchMempoolChanged
+					}
+					// Pin the response timestamp to the observation used for ordering.
+					tx.Blocktime = int64(entry.Time)
+				}
+				if option == AccountDetailsTxHistorySummary {
+					tx = w.summarizeTxForAccount(tx, accountAddrDescs)
+				}
+				txs = append(txs, tx)
 			}
 		}
 		// get confirmed transactions
