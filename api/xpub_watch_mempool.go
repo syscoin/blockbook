@@ -64,7 +64,19 @@ func (w *Worker) loadWatchMempoolTx(txid string, budget *watchMempoolHydrationBu
 	if err := budget.charge(tx); err != nil {
 		return nil, err
 	}
-	return w.GetTransactionFromBchainTx(tx, height, false, true, aliases)
+	pending, err := w.GetTransactionFromBchainTx(tx, height, false, true, aliases)
+	if err != nil {
+		return nil, err
+	}
+	// The general converter permits missing parents. An exact watch balance
+	// needs the debit as well as the change, including zero-valued asset inputs.
+	for i := range pending.Vin {
+		vin := &pending.Vin[i]
+		if vin.Coinbase == "" && vin.ValueSat == nil {
+			return nil, ErrWatchMempoolUnavailable
+		}
+	}
+	return pending, nil
 }
 
 type watchMempoolRef struct {
