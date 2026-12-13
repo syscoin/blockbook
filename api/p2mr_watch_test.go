@@ -199,6 +199,13 @@ func TestP2MRWatchRichHistoryPages(t *testing.T) {
 	require.Equal(t, "20", ids.UnconfirmedBalanceSat.String())
 	require.Equal(t, map[string]int{first: 1, second: 1}, chain.loads) // No rich reload.
 
+	// An off-page spend with a missing parent would credit only its change.
+	chain.txs[first].Vin[0].Txid = strings.Repeat("44", 32)
+	page, err := w.GetXpubAddress(desc, 2, 1, AccountDetailsTxHistoryLight, nil, 0, "")
+	require.ErrorIs(t, err, ErrWatchMempoolUnavailable)
+	require.Nil(t, page)
+	chain.txs[first].Vin[0].Txid = confirmed.Txid
+
 	// An off-page transaction still contributes to the exact pending aggregate.
 	// If the lookup is indeterminate, return no aggregate or partial page.
 	chain.lookupErrors = map[string]error{second: errors.New("temporary backend failure")}
