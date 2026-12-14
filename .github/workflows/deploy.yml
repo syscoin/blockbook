@@ -86,6 +86,7 @@ jobs:
     outputs:
       runner_matrix: ${{ steps.plan.outputs.runner_matrix }}
       connectivity_regex: ${{ steps.plan.outputs.connectivity_regex }}
+      coins_csv: ${{ steps.plan.outputs.coins_csv }}
       test_coins_csv: ${{ steps.plan.outputs.test_coins_csv }}
     steps:
       - name: Checkout workflow code
@@ -310,8 +311,12 @@ jobs:
       # set; credentials are parsed inside the script from BB_ENV, which is
       # intentionally not exported to other steps.
       - name: Run admin API e2e tests
+        # After a partial failure a synced instance may still be the previous build.
+        if: needs.deploy.result == 'success'
         env:
           BB_ENV: ${{ secrets.BB_RUNTIME_ENV }}
           BB_ADMIN_E2E_COIN: base_archive
           DEPLOYED_COINS: ${{ needs.prepare_deploy.outputs.coins_csv }}
-        run: python3 ./.github/scripts/admin_api_e2e.py
+        run: |
+          : "${DEPLOYED_COINS:?Deploy plan did not supply coins_csv}"
+          python3 ./.github/scripts/admin_api_e2e.py
