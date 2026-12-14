@@ -69,6 +69,7 @@ func NewSyscoinParser(params *chaincfg.Params, c *btc.Configuration) *SyscoinPar
 		BitcoinLikeParser: btc.NewBitcoinLikeParser(params, c),
 	}
 	parser.BaseParser = parser.BitcoinLikeParser.BaseParser
+	parser.VSizeSupport = true
 	return parser
 }
 
