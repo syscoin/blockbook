@@ -69,7 +69,18 @@ func NewSyscoinParser(params *chaincfg.Params, c *btc.Configuration) *SyscoinPar
 		BitcoinLikeParser: btc.NewBitcoinLikeParser(params, c),
 	}
 	parser.BaseParser = parser.BitcoinLikeParser.BaseParser
+	parser.VSizeSupport = true
 	return parser
+}
+
+// GetAddressesFromAddrDesc also recognizes Syscoin's native P2MR outputs. The
+// hidden payment or authority leaf is revealed only when the output is spent.
+func (p *SyscoinParser) GetAddressesFromAddrDesc(desc bchain.AddressDescriptor) ([]string, bool, error) {
+	addresses, searchable, err := p.BitcoinLikeParser.GetAddressesFromAddrDesc(desc)
+	if err == nil && len(addresses) == 1 && len(desc) == 34 && desc[0] == txscript.OP_2 && desc[1] == txscript.OP_DATA_32 {
+		searchable = true
+	}
+	return addresses, searchable, err
 }
 
 // SupportsSyscoinAssets marks this Bitcoin-like parser as using the Syscoin SPT

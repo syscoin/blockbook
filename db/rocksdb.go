@@ -606,6 +606,10 @@ func (d *RocksDB) GetTransactions(address string, lower uint32, higher uint32, f
 // GetAddrDescTransactions finds all input/output transactions for address descriptor
 // Transaction are passed to callback function in the order from newest block to the oldest
 func (d *RocksDB) GetAddrDescTransactions(addrDesc bchain.AddressDescriptor, lower uint32, higher uint32, fn GetTransactionsCallback) (err error) {
+	return d.GetAddrDescTransactionsBudget(addrDesc, lower, higher, fn, nil)
+}
+
+func (d *RocksDB) GetAddrDescTransactionsBudget(addrDesc bchain.AddressDescriptor, lower uint32, higher uint32, fn GetTransactionsCallback, budget *ScanBudget) (err error) {
 	txidUnpackedLen := d.chainParser.PackedTxidLen()
 	addrDescLen := len(addrDesc)
 	startKey := packAddressKey(addrDesc, higher)
@@ -630,7 +634,11 @@ func (d *RocksDB) GetAddrDescTransactions(addrDesc bchain.AddressDescriptor, low
 			}
 			continue
 		}
-		val := it.Value().Data()
+		value := it.Value()
+		if err := budget.charge(int(value.Size())); err != nil {
+			return err
+		}
+		val := value.Data()
 		if glog.V(2) {
 			glog.Infof("rocksdb: addresses %s: %s", hex.EncodeToString(key), hex.EncodeToString(val))
 		}
@@ -1391,17 +1399,43 @@ func (d *RocksDB) getBlockTxs(height uint32) ([]blockTxs, error) {
 
 // GetAddrDescBalance returns AddrBalance for given addrDesc
 func (d *RocksDB) GetAddrDescBalance(addrDesc bchain.AddressDescriptor, detail AddressBalanceDetail) (*AddrBalance, error) {
-	val, err := d.db.GetCF(d.ro, d.cfh[cfAddressBalance], addrDesc)
+	return d.GetAddrDescBalanceBudget(addrDesc, detail, nil)
+}
+
+// ScanBudget limits packed index bytes before decoding variable-sized balances and history rows.
+type ScanBudget struct {
+	Bytes  int
+	Assets int
+	Err    error
+}
+
+func (b *ScanBudget) charge(size int) error {
+	if b == nil {
+		return nil
+	}
+	if size > b.Bytes {
+		return b.Err
+	}
+	b.Bytes -= size
+	return nil
+}
+
+func (d *RocksDB) GetAddrDescBalanceBudget(addrDesc bchain.AddressDescriptor, detail AddressBalanceDetail, budget *ScanBudget) (*AddrBalance, error) {
+	// Pin the row while decoding so the C binding does not copy a potentially large value before checking the budget.
+	val, err := d.db.GetPinnedCF(d.ro, d.cfh[cfAddressBalance], addrDesc)
 	if err != nil {
 		return nil, err
 	}
-	defer val.Free()
+	defer val.Destroy()
 	buf := val.Data()
+	if err := budget.charge(len(buf)); err != nil {
+		return nil, err
+	}
 	// 3 is minimum length of addrBalance - 1 byte txs, 1 byte sent, 1 byte balance
 	if len(buf) < 3 {
 		return nil, nil
 	}
-	return d.unpackAddrBalance(buf, d.chainParser.PackedTxidLen(), detail)
+	return d.unpackAddrBalanceBudget(buf, d.chainParser.PackedTxidLen(), detail, budget)
 }
 
 // GetAddressBalance returns address balance for an address or nil if address not found
@@ -1602,6 +1636,10 @@ func (d *RocksDB) appendTxOutput(txo *TxOutput, buf []byte, varBuf []byte) []byt
 }
 
 func (d *RocksDB) unpackAddrBalance(buf []byte, txidUnpackedLen int, detail AddressBalanceDetail) (*AddrBalance, error) {
+	return d.unpackAddrBalanceBudget(buf, txidUnpackedLen, detail, nil)
+}
+
+func (d *RocksDB) unpackAddrBalanceBudget(buf []byte, txidUnpackedLen int, detail AddressBalanceDetail, budget *ScanBudget) (*AddrBalance, error) {
 	txs, l := unpackVaruint(buf)
 	sentSat, sl := unpackBigint(buf[l:])
 	balanceSat, bl := unpackBigint(buf[l+sl:])
@@ -1614,6 +1652,12 @@ func (d *RocksDB) unpackAddrBalance(buf []byte, txidUnpackedLen int, detail Addr
 	if supportsSyscoinAssets(d.chainParser) {
 		numAssetBalances, ll := unpackVaruint(buf[l:])
 		l += ll
+		if budget != nil {
+			if numAssetBalances > uint(budget.Assets) {
+				return nil, budget.Err
+			}
+			budget.Assets -= int(numAssetBalances)
+		}
 		if numAssetBalances > 0 {
 			ab.AssetBalances = make(map[uint64]*bchain.AssetBalance, numAssetBalances)
 			for i := uint(0); i < numAssetBalances; i++ {

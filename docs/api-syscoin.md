@@ -4,6 +4,14 @@ Syscoin uses the standard Blockbook API V2 shape for base coin transactions and
 extends it only where Syscoin Platform Token (SPT), NEVM bridge, or Syscoin Core
 RPC behavior differs from ordinary Bitcoin-like chains.
 
+## P2MR watch pages
+
+A payment watch page can include up to 20 receive and 20 change roots. Account
+and UTXO queries that include pending transactions scan up to 4,096 mempool
+outpoints across those roots. Repeated entries for a transaction count toward
+the limit. If the page exceeds the limit, the entire request fails. Query fewer
+roots, query the address directly, or request confirmed data only.
+
 ## Transactions and UTXOs
 
 SPT-aware inputs, outputs, and UTXOs include `assetInfo` when the indexed value
@@ -110,7 +118,22 @@ allowance is used.
 
 ## Validation
 
-The Syscoin integration test matrix enables RPC, sync, and HTTP connectivity
-checks for `syscoin` and `syscoin_testnet`. Live validation should be run
-against Syscoin Core 5.1+ with `txindex=1`, ZMQ hashblock/hashtx enabled, and
-the generated `blockchaincfg.json` for the matching network.
+For basic RPC, sync and HTTP connectivity checks on `syscoin` and
+`syscoin_testnet`, use Syscoin Core 5.1+ with `txindex=1`, ZMQ hashblock and
+hashtx enabled, and the generated `blockchaincfg.json` for the matching network.
+
+Both backend packages currently install Syscoin Core 5.1.3. That release
+omits `p2mr` from `getblockchaininfo`, so Blockbook omits `backend.p2mr` from
+`GET /api/`. A missing snapshot means the next block's payment rules are unknown.
+
+To validate P2MR, connect Blockbook to a Core node that reports those rules.
+On each network, check `backend.p2mr` at the same tip as Core. Verify the
+network's `genesisHash`, confirm `nextBlockHeight` equals `backend.blocks + 1`
+and compare `shrincsPaymentActive` with Core. When active, expect
+`preparationActive` to be true and `paymentSignatureSuite` to be
+`shrincs-sha256-v1`.
+
+Before updating the packages, verify that the official Core release provides
+these fields. Update the backend version, archive URLs and SHA-256 checksums
+for amd64 and arm64 together in [syscoin.json](../configs/coins/syscoin.json)
+and [syscoin_testnet.json](../configs/coins/syscoin_testnet.json).

@@ -307,6 +307,44 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  # SYSCOIN: Bounded raw transaction endpoint.
+  /api/v2/rawtxs:
+    post:
+      tags: [Transactions]
+      operationId: getRawTxBatch
+      summary: Read up to 25 raw UTXO transactions.
+      description: |-
+        Available when the public API index advertises blockbook.rawTxBatch.
+        Send 1–25 distinct lowercase transaction IDs per page. The server
+        reads transactions serially through its transaction cache and returns
+        every result in request order. It returns a single error for a missing
+        transaction or an oversized batch. No transfer is signed or broadcast.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RawTxBatchRequest"
+      responses:
+        "200":
+          description: Complete raw transactions in request order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RawTxBatchResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          description: Request body exceeds 4 KiB or combined raw hex exceeds the 2 MiB response budget (4 KiB reserved for JSON fields). Retry with fewer IDs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        default:
+          $ref: "#/components/responses/Error"
+
   /api/v2/tx-specific/{txid}:
     get:
       tags: [Transactions]
@@ -502,6 +540,13 @@ paths:
         tr(xpub). Descriptors can include origin paths and change selectors
         such as <0;1> or {0,1}; when change is omitted, Blockbook defaults to
         <0;1>.
+
+        Syscoin accepts a finite P2MR watch page in the form
+        `p2mrw1:<genesis>:<receiveStart>:<changeStart>:<receiveRoots>:<changeRoots>`.
+        Each branch contains 1 to 20 concatenated 32-byte witness program roots in lowercase hex.
+        The starts are zero-based decimal child indices. Returned paths use
+        `p2mr/0/index` for receive and `p2mr/1/index` for change. Balances, history and
+        UTXOs cover only the supplied page. Supply successive pages for wallet recovery.
 
         Note: usedTokens always reports the total number of used addresses for
         the XPUB, regardless of the tokens query filter.
@@ -2116,6 +2161,42 @@ components:
           type: string
         payload: {}
 
+    # SYSCOIN: Raw transaction batch request and response schemas.
+    RawTxBatchRequest:
+      type: object
+      required: [txids]
+      properties:
+        txids:
+          type: array
+          minItems: 1
+          maxItems: 25
+          uniqueItems: true
+          items:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+
+    RawTx:
+      type: object
+      required: [txid, hex]
+      properties:
+        txid:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        hex:
+          type: string
+          pattern: "^([0-9a-fA-F]{2})+$"
+
+    RawTxBatchResponse:
+      type: object
+      required: [transactions]
+      properties:
+        transactions:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items:
+            $ref: "#/components/schemas/RawTx"
+
     Tx:
       type: object
       required: [txid, vin, vout, blockHeight, confirmations, blockTime]
@@ -2596,6 +2677,39 @@ components:
     BackendInfo:
       type: object
       properties:
+        p2mr:
+          type: object
+          description: Next-block P2MR payment rules reported by Syscoin Core.
+          required: [genesisHash, nextBlockHeight, preparationActive]
+          properties:
+            genesisHash:
+              type: string
+              pattern: '^[0-9a-f]{64}$'
+            nextBlockHeight:
+              type: integer
+              minimum: 1
+            preparationActive:
+              type: boolean
+            bridgeActivationHeight:
+              type: integer
+              minimum: 0
+              description: Syscoin bridge fork height, or zero when disabled.
+            nevmStartHeight:
+              type: integer
+              minimum: 0
+              description: Syscoin height corresponding to NEVM execution block one.
+            shrincsOwnerActive:
+              type: boolean
+              description: Whether the next block enforces SHRINCS Sentry owner authorization.
+            shrincsPaymentActive:
+              type: boolean
+              description: Whether the next block enforces SHA-256 SHRINCS payment spends.
+            paymentSignatureSuite:
+              type: string
+              description: Recognized active next-block payment signature suite.
+            bridgeRequiresP2MR:
+              type: boolean
+              description: Whether the next block requires P2MR for Syscoin bridge payments.
         error:
           type: string
         chain:
@@ -2650,6 +2764,10 @@ components:
       properties:
         coin:
           type: string
+        # SYSCOIN: Capability advertised by the public API index.
+        rawTxBatch:
+          type: boolean
+          description: Supports POST /api/v2/rawtxs for bounded raw transaction reads.
         network:
           type: string
         host:

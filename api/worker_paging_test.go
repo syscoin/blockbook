@@ -26,6 +26,12 @@ func (m *pagingMempool) GetTransactions(address string) ([]bchain.Outpoint, erro
 func (m *pagingMempool) GetAddrDescTransactions(addrDesc bchain.AddressDescriptor) ([]bchain.Outpoint, error) {
 	return m.entries, nil
 }
+func (m *pagingMempool) GetAddrDescTransactionsBounded(addrDesc bchain.AddressDescriptor, budget *bchain.MempoolOutpointBudget) ([]bchain.Outpoint, error) {
+	if err := budget.Charge(len(m.entries)); err != nil {
+		return nil, err
+	}
+	return m.entries, nil
+}
 func (m *pagingMempool) GetTxAssets(assetGuid uint64) bchain.MempoolTxidEntries { return nil }
 func (m *pagingMempool) GetAllEntries() bchain.MempoolTxidEntries               { return nil }
 func (m *pagingMempool) GetTransactionTime(txid string) uint32                  { return 0 }

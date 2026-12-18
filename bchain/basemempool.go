@@ -1,6 +1,7 @@
 package bchain
 
 import (
+	"errors"
 	"sort"
 	"sync"
 	"time"
@@ -47,11 +48,36 @@ func (m *BaseMempool) GetTransactions(address string) ([]Outpoint, error) {
 	return m.GetAddrDescTransactions(addrDesc)
 }
 
+// MempoolOutpointBudget caps the total address-index entries copied by a request.
+type MempoolOutpointBudget struct {
+	Remaining int
+}
+
+var ErrMempoolOutpointLimit = errors.New("mempool outpoint scan limit exceeded")
+
+func (b *MempoolOutpointBudget) Charge(count int) error {
+	if b != nil {
+		if count > b.Remaining {
+			return ErrMempoolOutpointLimit
+		}
+		b.Remaining -= count
+	}
+	return nil
+}
+
 // GetAddrDescTransactions returns slice of mempool transactions for given address descriptor, in reverse order
 func (m *BaseMempool) GetAddrDescTransactions(addrDesc AddressDescriptor) ([]Outpoint, error) {
+	return m.GetAddrDescTransactionsBounded(addrDesc, nil)
+}
+
+// GetAddrDescTransactionsBounded charges under the index lock before allocating the snapshot.
+func (m *BaseMempool) GetAddrDescTransactionsBounded(addrDesc AddressDescriptor, budget *MempoolOutpointBudget) ([]Outpoint, error) {
 	m.mux.Lock()
 	defer m.mux.Unlock()
 	outpoints := m.addrDescToTx[string(addrDesc)]
+	if err := budget.Charge(len(outpoints)); err != nil {
+		return nil, err
+	}
 	rv := make([]Outpoint, len(outpoints))
 	for i, j := len(outpoints)-1, 0; i >= 0; i-- {
 		rv[j] = outpoints[i]

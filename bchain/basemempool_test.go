@@ -210,3 +210,16 @@ func TestBaseMempool_GetTxAssets(t *testing.T) {
 		t.Errorf("GetTxAssets() got = %+v, want %+v", got, want)
 	}
 }
+
+func TestMempoolOutpointBudgetPrecedesCopy(t *testing.T) {
+	m := BaseMempool{addrDescToTx: map[string][]Outpoint{"a": {{Txid: "older"}, {Txid: "newer"}}, "b": {{Txid: "other"}}}}
+	budget := MempoolOutpointBudget{Remaining: 2}
+	got, err := m.GetAddrDescTransactionsBounded(AddressDescriptor("a"), &budget)
+	if err != nil || len(got) != 2 || got[0].Txid != "newer" || budget.Remaining != 0 {
+		t.Fatalf("unexpected exact-fit snapshot: %v, %v", got, err)
+	}
+	got, err = m.GetAddrDescTransactionsBounded(AddressDescriptor("b"), &budget)
+	if err != ErrMempoolOutpointLimit || got != nil {
+		t.Fatalf("expected rejection, got %v, %v", got, err)
+	}
+}

@@ -1186,6 +1186,9 @@ func (s *WebsocketServer) getAccountInfo(req *WsAccountInfoReq) (res *api.Addres
 	req.Gap = validateIntValue(req.Gap, 0, 0, maxGapValue)
 	a, err := s.api.GetXpubAddress(req.Descriptor, req.Page, req.PageSize, opt, &filter, req.Gap, strings.ToLower(req.SecondaryCurrency))
 	if err != nil {
+		if err == api.ErrWatchPageTooLarge || err == api.ErrWatchMempoolUnavailable || err == api.ErrWatchMempoolChanged {
+			return nil, err
+		}
 		return s.api.GetAddress(req.Descriptor, req.Page, req.PageSize, opt, &filter, strings.ToLower(req.SecondaryCurrency))
 	}
 	return a, nil
@@ -1198,6 +1201,9 @@ func (s *WebsocketServer) getContractInfo(contract string, currency string, prot
 func (s *WebsocketServer) getAccountUtxo(descriptor string) (api.Utxos, error) {
 	utxo, err := s.api.GetXpubUtxo(descriptor, false, 0)
 	if err != nil {
+		if err == api.ErrWatchPageTooLarge {
+			return nil, err
+		}
 		return s.api.GetAddressUtxo(descriptor, false)
 	}
 	return utxo, nil
