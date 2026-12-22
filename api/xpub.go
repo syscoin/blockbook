@@ -100,6 +100,45 @@ type xpubTxid struct {
 	txid        string
 	height      uint32
 	inputOutput byte
+	// Keep the common single index inline. Only repeated destinations or
+	// multiple inputs at the same address need additional index storage.
+	position   int32
+	additional []int32
+}
+
+func (tx *xpubTxid) addIndex(index int32) {
+	first := tx.inputOutput == 0
+	if index < 0 {
+		tx.inputOutput |= txInput
+		index = ^index
+	} else {
+		tx.inputOutput |= txOutput
+	}
+	if first {
+		tx.position = index
+	} else if index != tx.position {
+		tx.additional = append(tx.additional, index)
+	}
+}
+
+func (tx *xpubTxid) matchesIndex(filter int) bool {
+	switch filter {
+	case AddressFilterVoutOff:
+		return true
+	case AddressFilterVoutInputs:
+		return tx.inputOutput&txInput != 0
+	case AddressFilterVoutOutputs:
+		return tx.inputOutput&txOutput != 0
+	}
+	if tx.inputOutput != 0 && int(tx.position) == filter {
+		return true
+	}
+	for _, index := range tx.additional {
+		if int(index) == filter {
+			return true
+		}
+	}
+	return false
 }
 
 type xpubTxids []xpubTxid
@@ -144,15 +183,15 @@ type xpubData struct {
 
 var cachedXpubsBytes int64
 
-// Per-item heap costs of an xpubData entry, calibrated against runtime.MemStats
-// on synthetic accounts (within ~7% from an empty account up to 25k txids).
+// SYSCOIN: include the slice header for extra positions in both copies of
+// an entry. The underlying positions are shared and charged once per address.
 const (
 	xpubCacheEntryOverheadBytes = 256
 	xpubCacheAddressBytes       = 96
 	xpubCacheBalanceBytes       = 144
 	xpubCacheUtxoBytes          = 112
-	xpubCacheTxidBytes          = 96
-	xpubCacheMergedTxidBytes    = 24
+	xpubCacheTxidBytes          = 128
+	xpubCacheMergedTxidBytes    = 56
 )
 
 // xpubDataEstimatedBytes approximates the heap held by one cache entry; txids
@@ -164,6 +203,9 @@ func xpubDataEstimatedBytes(data *xpubData, keyLen int) int {
 		for i := range da {
 			ad := &da[i]
 			size += len(ad.txids) * xpubCacheTxidBytes
+			for j := range ad.txids {
+				size += 4 * cap(ad.txids[j].additional)
+			}
 			if ad.balance != nil {
 				size += xpubCacheBalanceBytes + len(ad.balance.Utxos)*xpubCacheUtxoBytes + len(ad.balance.AssetBalances)*192
 			}
@@ -306,15 +348,11 @@ func (w *Worker) xpubGetAddressTxids(addrDesc bchain.AddressDescriptor, mempool 
 			complete = false
 			return &db.StopIteration{}
 		}
-		inputOutput := byte(0)
+		item := xpubTxid{txid: txid, height: height}
 		for _, index := range indexes {
-			if index < 0 {
-				inputOutput |= txInput
-			} else {
-				inputOutput |= txOutput
-			}
+			item.addIndex(index)
 		}
-		txs = append(txs, xpubTxid{txid, height, inputOutput})
+		txs = append(txs, item)
 		return nil
 	}
 	if mempool {
@@ -331,11 +369,7 @@ func (w *Worker) xpubGetAddressTxids(addrDesc bchain.AddressDescriptor, mempool 
 					uniqueTxs[m.Txid] = l
 				}
 			} else {
-				if m.Vout < 0 {
-					txs[l].inputOutput |= txInput
-				} else {
-					txs[l].inputOutput |= txOutput
-				}
+				txs[l].addIndex(m.Vout)
 			}
 		}
 	} else {
@@ -521,9 +555,9 @@ func (w *Worker) tokenFromXpubAddress(data *xpubData, ad *xpubAddress, changeInd
 
 // SYSCOIN: assetTokensFromXpubAddress returns SPT balances grouped by derived
 // XPUB address. The base SYS address token remains handled by tokenFromXpubAddress.
-func (w *Worker) assetTokensFromXpubAddress(data *xpubData, ad *xpubAddress, changeIndex int, index int, option AccountDetails, mempool map[string]*syscoinTokenMempoolInfo) ([]Token, error) {
+func (w *Worker) assetTokensFromXpubAddress(data *xpubData, ad *xpubAddress, changeIndex int, index int, option AccountDetails, mempool map[string]*syscoinTokenMempoolInfo) ([]Token, int, error) {
 	if option < AccountDetailsTokenBalances {
-		return nil, nil
+		return nil, 0, nil
 	}
 	a, _, _ := w.chainParser.GetAddressesFromAddrDesc(ad.addrDesc)
 	var address string
@@ -534,16 +568,16 @@ func (w *Worker) assetTokensFromXpubAddress(data *xpubData, ad *xpubAddress, cha
 	if ad.balance != nil {
 		balances = ad.balance.AssetBalances
 	}
-	tokens, _, err := w.getSyscoinAddressAssetTokens(address, balances, mempool)
+	tokens, count, err := w.getSyscoinAddressAssetTokens(address, balances, mempool)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	path := fmt.Sprintf("%s/%d/%d", data.basePath, changeIndex, index)
 	for i := range tokens {
 		tokens[i].Path = path
 	}
 	sort.Sort(Tokens(tokens))
-	return tokens, nil
+	return tokens, count, nil
 }
 
 // returns true if addresses are "own", i.e. the address belongs to the xpub
@@ -828,11 +862,8 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 			if txid.height < filter.FromHeight || txid.height > toHeight {
 				return false
 			}
-			if filter.Vout != AddressFilterVoutOff {
-				if filter.Vout == AddressFilterVoutInputs && txid.inputOutput&txInput == 0 ||
-					filter.Vout == AddressFilterVoutOutputs && txid.inputOutput&txOutput == 0 {
-					return false
-				}
+			if !txid.matchesIndex(filter.Vout) {
+				return false
 			}
 			// SYSCOIN: Match asset transaction types from the indexed version.
 			if filter.AssetsMask != bchain.AllMask {
@@ -855,13 +886,7 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 		if filter.FromHeight != 0 {
 			return false
 		}
-		if filter.Vout != AddressFilterVoutOff {
-			if filter.Vout == AddressFilterVoutInputs && txid.inputOutput&txInput == 0 ||
-				filter.Vout == AddressFilterVoutOutputs && txid.inputOutput&txOutput == 0 {
-				return false
-			}
-		}
-		return true
+		return txid.matchesIndex(filter.Vout)
 	}
 	addresses := w.newAddressesMapForAliases()
 	xpubAssetMempool := make(map[string]map[string]*syscoinTokenMempoolInfo) // SYSCOIN
@@ -1060,11 +1085,11 @@ func (w *Worker) GetXpubAddress(xpub string, page int, txsOnPage int, option Acc
 				}
 				xpubAddresses[token.Name] = struct{}{}
 				// SYSCOIN: include SPT balances per derived XPUB address.
-				assetTokens, err := w.assetTokensFromXpubAddress(data, ad, int(xd.ChangeIndexes[ci]), xd.AddressIndex(ci, i), option, xpubAssetMempool[string(ad.addrDesc)])
+				assetTokens, historical, err := w.assetTokensFromXpubAddress(data, ad, int(xd.ChangeIndexes[ci]), xd.AddressIndex(ci, i), option, xpubAssetMempool[string(ad.addrDesc)])
 				if err != nil {
 					return nil, err
 				}
-				usedAssetTokens += len(assetTokens)
+				usedAssetTokens += historical
 				for _, assetToken := range assetTokens {
 					if filter.TokensToReturn == TokensToReturnDerived ||
 						filter.TokensToReturn == TokensToReturnUsed && ad.balance != nil ||

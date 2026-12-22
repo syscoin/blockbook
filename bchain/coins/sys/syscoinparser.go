@@ -258,6 +258,12 @@ func (p *SyscoinParser) IsAssetAllocationTx(nVersion int32) bool {
 		nVersion == SYSCOIN_TX_VERSION_ALLOCATION_SEND
 }
 
+// IsSyscoinRedemption mirrors CTransaction::GetValueOut, including the
+// historical redemption versions still present in indexed blocks.
+func (p *SyscoinParser) IsSyscoinRedemption(version int32) bool {
+	return version == SYSCOIN_TX_VERSION_ALLOCATION_BURN_TO_SYSCOIN || version == 128 || version == 0x7400
+}
+
 func (p *SyscoinParser) IsSyscoinTx(nVersion int32, nHeight uint32) bool {
 	return p.IsAssetAllocationTx(nVersion) || p.IsSyscoinMintTx(nVersion)
 }

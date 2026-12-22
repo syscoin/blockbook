@@ -43,6 +43,11 @@ func TestP2MRWatchAccountShowsReceiveAndChange(t *testing.T) {
 	history, err := w.GetXpubAddress(desc, 1, 10, AccountDetailsTxidHistory, &AddressFilter{Vout: AddressFilterVoutOff, OnlyConfirmed: true}, 1, "")
 	require.NoError(t, err)
 	require.Equal(t, []string{credit.Txid}, history.Txids)
+	for index, count := range []int{1, 1, 0} {
+		page, err := w.GetXpubAddress(desc, 1, 10, AccountDetailsTxidHistory, &AddressFilter{OnlyConfirmed: true, Vout: index}, 1, "")
+		require.NoError(t, err)
+		require.Len(t, page.Txids, count)
+	}
 
 	alias := strings.Replace(desc, ":40:60:", ":2:9:", 1)
 	page, err := w.GetXpubUtxo(alias, true, 99)
@@ -198,6 +203,12 @@ func TestP2MRWatchRichHistoryPages(t *testing.T) {
 	require.Equal(t, []string{first}, ids.Txids)
 	require.Equal(t, "20", ids.UnconfirmedBalanceSat.String())
 	require.Equal(t, map[string]int{first: 1, second: 1}, chain.loads) // No rich reload.
+
+	for index, expected := range [][]string{{first, second, confirmed.Txid}, {first}, {}} {
+		page, err := w.GetXpubAddress(desc, 1, 10, AccountDetailsTxidHistory, &AddressFilter{Vout: index}, 1, "")
+		require.NoError(t, err)
+		require.ElementsMatch(t, expected, page.Txids)
+	}
 
 	// An off-page spend with a missing parent would credit only its change.
 	chain.txs[first].Vin[0].Txid = strings.Repeat("44", 32)

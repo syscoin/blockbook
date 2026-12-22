@@ -1936,6 +1936,10 @@ components:
       type: object
       required: [type, standard, from, to, contract, decimals]
       properties:
+        direction:
+          type: string
+          enum: [sent, received]
+          description: Net Syscoin SPT direction in accountAssetTransfers, relative to the queried account.
         type:
           deprecated: true
           $ref: "#/components/schemas/TokenStandard"
@@ -2027,6 +2031,7 @@ components:
           type: string
         spentIndex:
           type: integer
+          description: Index of the input that spent this output. Syscoin includes zero when known.
         spentHeight:
           type: integer
         hex:

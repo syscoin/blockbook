@@ -148,6 +148,8 @@ export interface MultiTokenValue {
     value?: string;
 }
 export interface TokenTransfer {
+    /** Net SPT direction relative to the queried account in accountAssetTransfers. */
+    direction?: 'sent' | 'received';
     /** @deprecated: Use standard instead. */
     type: '' | 'XPUBAddress' | 'ERC20' | 'ERC721' | 'ERC1155' | 'BEP20' | 'BEP721' | 'BEP1155' | 'TRC20' | 'TRC721' | 'TRC1155' | 'SPT';
     standard: '' | 'XPUBAddress' | 'ERC20' | 'ERC721' | 'ERC1155' | 'BEP20' | 'BEP721' | 'BEP1155' | 'TRC20' | 'TRC721' | 'TRC1155' | 'SPT';
@@ -179,7 +181,7 @@ export interface Vout {
     spent?: boolean;
     /** Transaction ID in which this output was spent. */
     spentTxId?: string;
-    /** Index of the input that spent this output. */
+    /** Index of the input that spent this output. Syscoin includes zero when known. */
     spentIndex?: number;
     /** Block height at which this output was spent. */
     spentHeight?: number;

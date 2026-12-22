@@ -101,6 +101,34 @@ type syscoinAssetMaskParser interface {
 	GetAssetsMaskFromVersion(nVersion int32) bchain.AssetsMask
 }
 
+// SYSCOIN: a SYSX redemption creates native SYS at output zero. It counts
+// toward the receiver's balance but is funded by the burn, not native inputs.
+func (w *Worker) isRedemption(version int32) bool {
+	parser, ok := w.chainParser.(interface{ IsSyscoinRedemption(int32) bool })
+	return ok && parser.IsSyscoinRedemption(version)
+}
+
+// SYSCOIN: retain a known input zero on Syscoin while preserving the
+// upstream JSON representation for other chains.
+func (w *Worker) spentInputIndex(index int) *int {
+	if p, ok := w.chainParser.(interface{ SupportsSyscoinAssets() bool }); index == 0 && (!ok || !p.SupportsSyscoinAssets()) {
+		return nil
+	}
+	return &index
+}
+
+func (w *Worker) utxoFee(version int32, in, out *big.Int, outputs []Vout) big.Int {
+	var fee big.Int
+	fee.Sub(in, out)
+	if len(outputs) > 0 && w.isRedemption(version) {
+		fee.Add(&fee, (*big.Int)(outputs[0].ValueSat))
+	}
+	if fee.Sign() < 0 { // Coinbase has no native inputs.
+		fee.SetInt64(0)
+	}
+	return fee
+}
+
 type syscoinBridgeAssetMetadata struct {
 	Description    string `json:"description"`
 	AssetType      string `json:"assetType"`
@@ -357,7 +385,7 @@ func (w *Worker) setSpendingTxToVout(vout *Vout, txid string, height uint32) err
 								if spentTx.Vin[index].Txid == txid && spentTx.Vin[index].Vout == uint32(vout.N) {
 									vout.SpentTxID = t
 									vout.SpentHeight = int(spentHeight)
-									vout.SpentIndex = int(index)
+									vout.SpentIndex = w.spentInputIndex(int(index))
 									return &db.StopIteration{}
 								}
 							}
@@ -717,7 +745,7 @@ func (w *Worker) GetTransactionFromBchainTx(bchainTx *bchain.Tx, height int, spe
 			if vout.Spent {
 				if w.db.HasExtendedIndex() {
 					vout.SpentTxID = ta.Outputs[i].SpentTxid
-					vout.SpentIndex = int(ta.Outputs[i].SpentIndex)
+					vout.SpentIndex = w.spentInputIndex(int(ta.Outputs[i].SpentIndex))
 					vout.SpentHeight = int(ta.Outputs[i].SpentHeight)
 				} else if spendingTxs {
 					err = w.setSpendingTxToVout(vout, bchainTx.Txid, uint32(height))
@@ -729,11 +757,7 @@ func (w *Worker) GetTransactionFromBchainTx(bchainTx *bchain.Tx, height int, spe
 		}
 	}
 	if w.chainType == bchain.ChainBitcoinType {
-		// for coinbase transactions valIn is 0
-		feesSat.Sub(&valInSat, &valOutSat)
-		if feesSat.Sign() == -1 {
-			feesSat.SetUint64(0)
-		}
+		feesSat = w.utxoFee(bchainTx.Version, &valInSat, &valOutSat, vouts)
 		pValInSat = &valInSat
 		tokens = w.getSyscoinAssetTransfers(vouts) // SYSCOIN
 	} else if w.chainType == bchain.ChainEthereumType {
@@ -911,11 +935,7 @@ func (w *Worker) GetTransactionFromMempoolTx(mempoolTx *bchain.MempoolTx) (*Tx, 
 		aggregateAddresses(addresses, vout.Addresses, vout.IsAddress)
 	}
 	if w.chainType == bchain.ChainBitcoinType {
-		// for coinbase transactions valIn is 0
-		feesSat.Sub(&valInSat, &valOutSat)
-		if feesSat.Sign() == -1 {
-			feesSat.SetUint64(0)
-		}
+		feesSat = w.utxoFee(mempoolTx.Version, &valInSat, &valOutSat, vouts)
 		pValInSat = &valInSat
 		tokens = w.getSyscoinAssetTransfers(vouts) // SYSCOIN
 	} else if w.chainType == bchain.ChainEthereumType {
@@ -1491,21 +1511,10 @@ func (w *Worker) GetAsset(asset string, page int, txsOnPage int, option AccountD
 	}
 	var pg Paging
 	if option >= AccountDetailsTxidHistory {
-		mempoolItems := unconfirmedTxs
-		if totalResults >= 0 {
-			_, _, _, page = computePaging(totalResults+mempoolItems, page, txsOnPage)
-		}
-		virtualFrom := page * txsOnPage
-		virtualTo := (page + 1) * txsOnPage
-		confirmedFrom := virtualFrom - mempoolItems
-		if confirmedFrom < 0 {
-			confirmedFrom = 0
-		}
-		confirmedTo := virtualTo - mempoolItems
-		if confirmedTo < 0 {
-			confirmedTo = 0
-		}
-		txc, err := w.getAssetTxids(assetGuid, false, filter, confirmedTo)
+		// A page filled by pending transfers can still have a next page.
+		// Fetch one confirmed row beyond the window when filters hide the total.
+		limit := assetHistoryLimit(totalResults, unconfirmedTxs, page, txsOnPage)
+		txc, err := w.getAssetTxids(assetGuid, false, filter, limit)
 		if err != nil {
 			return nil, errors.Annotatef(err, "getAssetTxids %v false", asset)
 		}
@@ -1513,27 +1522,17 @@ func (w *Worker) GetAsset(asset string, page int, txsOnPage int, option AccountD
 		if err != nil {
 			return nil, errors.Annotatef(err, "GetBestBlock")
 		}
-		pg, _, _, page = computePaging(len(txc)+mempoolItems, page, txsOnPage)
+		var mempoolFrom, mempoolTo, confirmedFrom, confirmedTo int
+		pg, mempoolFrom, mempoolTo, confirmedFrom, confirmedTo, page = computeAccountPaging(unconfirmedTxs, len(txc), page, txsOnPage)
 		if totalResults >= 0 {
-			pg, _, _, _ = computePaging(totalResults+mempoolItems, page, txsOnPage)
-		} else if confirmedTo > 0 && len(txc) >= confirmedTo {
+			pg, _, _, _ = computePaging(totalResults+unconfirmedTxs, page, txsOnPage)
+		} else if len(txc) >= limit {
 			pg.TotalPages = -1
-		}
-		mempoolFrom := virtualFrom
-		if mempoolFrom > mempoolItems {
-			mempoolFrom = mempoolItems
-		}
-		mempoolTo := virtualTo
-		if mempoolTo > mempoolItems {
-			mempoolTo = mempoolItems
 		}
 		if option == AccountDetailsTxidHistory {
 			txids = append(txids, mempoolTxids[mempoolFrom:mempoolTo]...)
 		} else {
 			txs = append(txs, mempoolTxs[mempoolFrom:mempoolTo]...)
-		}
-		if confirmedTo > len(txc) {
-			confirmedTo = len(txc)
 		}
 		for i := confirmedFrom; i < confirmedTo; i++ {
 			txid := txc[i]
@@ -1548,15 +1547,7 @@ func (w *Worker) GetAsset(asset string, page int, txsOnPage int, option AccountD
 			}
 		}
 	}
-	// On page 1, mempool items are prepended before confirmed history.
-	// Keep response bounded by requested page size for txid/txs details.
-	if page == 0 && txsOnPage > 0 {
-		if option == AccountDetailsTxidHistory && len(txids) > txsOnPage {
-			txids = txids[:txsOnPage]
-		} else if option >= AccountDetailsTxHistoryLight && len(txs) > txsOnPage {
-			txs = txs[:txsOnPage]
-		}
-	}
+
 	contract := ""
 	if len(dbAsset.AssetObj.Contract) > 0 {
 		contract = ethcommon.BytesToAddress(dbAsset.AssetObj.Contract).Hex()
@@ -1659,6 +1650,10 @@ func accountAssetTransfersFromSummary(m map[string]*accountAssetTransferSummary)
 	transfers := make([]TokenTransfer, 0, len(keys))
 	for _, guid := range keys {
 		summary := m[guid]
+		direction := "received"
+		if summary.value.Sign() < 0 {
+			direction = "sent"
+		}
 		value := new(big.Int).Abs(&summary.value)
 		transfers = append(transfers, TokenTransfer{
 			Type:      bchain.TokenStandardName("SPT"),
@@ -1666,6 +1661,7 @@ func accountAssetTransfersFromSummary(m map[string]*accountAssetTransferSummary)
 			Contract:  guid,
 			AssetGuid: guid,
 			Symbol:    summary.symbol,
+			Direction: direction,
 			Decimals:  summary.decimals,
 			Value:     (*Amount)(value),
 		})
@@ -1867,16 +1863,12 @@ func (w *Worker) txFromTxAddress(txid string, ta *db.TxAddresses, bi *db.BlockIn
 		vout.Spent = tao.Spent
 		if vout.Spent && w.db.HasExtendedIndex() {
 			vout.SpentTxID = tao.SpentTxid
-			vout.SpentIndex = int(tao.SpentIndex)
+			vout.SpentIndex = w.spentInputIndex(int(tao.SpentIndex))
 			vout.SpentHeight = int(tao.SpentHeight)
 		}
 		aggregateAddresses(addresses, vout.Addresses, vout.IsAddress)
 	}
-	// for coinbase transactions valIn is 0
-	feesSat.Sub(&valInSat, &valOutSat)
-	if feesSat.Sign() == -1 {
-		feesSat.SetUint64(0)
-	}
+	feesSat = w.utxoFee(ta.Version, &valInSat, &valOutSat, vouts)
 	r := &Tx{
 		Blockhash:      bi.Hash,
 		Blockheight:    int(ta.Height),
@@ -1945,6 +1937,20 @@ func computePaging(count, page, itemsOnPage int) (Paging, int, int, int) {
 		Page:        page + 1,
 		TotalPages:  totalPages + 1,
 	}, from, to, page
+}
+
+// SYSCOIN: use the same normalized window as the final slice. Unknown
+// totals need a one-row lookahead even when every visible row is pending.
+func assetHistoryLimit(total, pending, page, size int) int {
+	count := total + pending
+	if total < 0 {
+		count = maxInt
+	}
+	_, _, to, _ := computePaging(count, min(page, maxInt-1), size)
+	if total < 0 {
+		to++
+	}
+	return max(0, to-pending)
 }
 
 // computeAccountPaging pages over mempool entries followed by confirmed txids as a single
@@ -3355,7 +3361,10 @@ func (w *Worker) GetFeeStats(bid string) (*FeeStats, error) {
 			continue
 		}
 
-		for _, output := range txAddresses.Outputs {
+		for i, output := range txAddresses.Outputs {
+			if i == 0 && w.isRedemption(txAddresses.Version) {
+				continue
+			}
 			feeSat = feeSat.Sub(feeSat, &output.ValueSat)
 		}
 		totalFeesSat.Add(totalFeesSat, feeSat)
