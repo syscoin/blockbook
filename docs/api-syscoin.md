@@ -122,6 +122,14 @@ For basic RPC, sync and HTTP connectivity checks on `syscoin` and
 `syscoin_testnet`, use Syscoin Core 5.1+ with `txindex=1`, ZMQ hashblock and
 hashtx enabled, and the generated `blockchaincfg.json` for the matching network.
 
+The managed backend packages set `zmqpubnevm` on loopback to port `38111`
+for mainnet and `48111` for Tanenbaum. Core passes this endpoint to the
+Sysgeth instance it starts. The default port `1111` conflicts when both
+networks run on the same host. For existing installations with a retained
+configuration, check the active network section and restart the corresponding
+Core service after applying the new setting. External RPC nodes keep their
+own configuration. These ports are separate from the Blockbook hash feeds.
+
 Both backend packages currently install Syscoin Core 5.1.3. That release
 omits `p2mr` from `getblockchaininfo`, so Blockbook omits `backend.p2mr` from
 `GET /api/`. A missing snapshot means the next block's payment rules are unknown.

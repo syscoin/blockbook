@@ -7,6 +7,7 @@
   },
   "ports": {
     "backend_rpc": 18067,
+    "backend_nevm": 48111,
     "backend_message_queue": 48367,
     "blockbook_internal": 19067,
     "blockbook_public": 19167

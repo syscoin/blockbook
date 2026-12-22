@@ -46,7 +46,7 @@
 | CPUchain                         | 9190             | 9090               | 8090        | 38390                                               |
 | DeepOnion                        | 9191             | 9091               | 8091        | 38391                                               |
 | Unobtanium                       | 9192             | 9092               | 65535       | 38392                                               |
-| Syscoin                          | 9193             | 9093               | 8092        | 38393                                               |
+| Syscoin                          | 9193             | 9093               | 8092        | 38111 nevm, 38393                                   |
 | Omotenashicoin                   | 9194             | 9094               | 8094        | 38394                                               |
 | BitZeny                          | 9195             | 9095               | 8095        | 38395                                               |
 | Trezarcoin                       | 9196             | 9096               | 8096        | 38396                                               |
@@ -86,7 +86,7 @@
 | Koto Testnet                     | 19151            | 19051              | 18051       | 48351                                               |
 | Decred Testnet                   | 19161            | 19061              | 18061       | 48361                                               |
 | Flo Testnet                      | 19166            | 19066              | 18066       | 48366                                               |
-| Syscoin Testnet                  | 19167            | 19067              | 18067       | 48367                                               |
+| Syscoin Testnet                  | 19167            | 19067              | 18067       | 48111 nevm, 48367                                   |
 | Ethereum Testnet Sepolia         | 19176            | 19076              | 18076       | 18176 http, 18576 authrpc, 48376 p2p                |
 | Robinhood Chain Testnet          | 19177            | 19077              | 18077       | 18177 http, 48377 p2p                               |
 | Ethereum Testnet Sepolia Archive | 19186            | 19086              | 18086       | 18186 http, 18186 torrent, 18586 authrpc, 48386 p2p |

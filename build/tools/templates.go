@@ -64,6 +64,7 @@ type Config struct {
 	} `json:"coin"`
 	Ports struct {
 		BackendRPC          int `json:"backend_rpc"`
+		BackendNEVM         int `json:"backend_nevm"` // SYSCOIN: Core to managed Sysgeth
 		BackendMessageQueue int `json:"backend_message_queue"`
 		BackendP2P          int `json:"backend_p2p"`
 		BackendHttp         int `json:"backend_http"`
