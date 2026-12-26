@@ -197,7 +197,7 @@ type Vout struct {
 	N           int                      `json:"n" ts_doc:"Relative index of this output within the transaction."`
 	Spent       bool                     `json:"spent,omitempty" ts_doc:"Indicates whether this output has been spent."`
 	SpentTxID   string                   `json:"spentTxId,omitempty" ts_doc:"Transaction ID in which this output was spent."`
-	SpentIndex  int                      `json:"spentIndex,omitempty" ts_doc:"Index of the input that spent this output."`
+	SpentIndex  *int                     `json:"spentIndex,omitempty" ts_doc:"Index of the input that spent this output. Syscoin includes zero when known."`
 	SpentHeight int                      `json:"spentHeight,omitempty" ts_doc:"Block height at which this output was spent."`
 	Hex         string                   `json:"hex,omitempty" ts_doc:"Raw script hex data for this output - aka ScriptPubKey."`
 	Asm         string                   `json:"asm,omitempty" ts_doc:"Disassembled script for this output."`
@@ -329,6 +329,8 @@ func (a Tokens) Less(i, j int) bool {
 
 // TokenTransfer contains info about a token transfer done in a transaction
 type TokenTransfer struct {
+	// SYSCOIN
+	Direction string `json:"direction,omitempty" ts_type:"'sent' | 'received'" ts_doc:"Net SPT direction relative to the queried account in accountAssetTransfers."`
 	// SYSCOIN: Both standard fields include the emitted SPT value.
 	// Deprecated: Use Standard instead.
 	Type             bchain.TokenStandardName `json:"type" ts_type:"'' | 'XPUBAddress' | 'ERC20' | 'ERC721' | 'ERC1155' | 'BEP20' | 'BEP721' | 'BEP1155' | 'TRC20' | 'TRC721' | 'TRC1155' | 'SPT'" ts_doc:"@deprecated: Use standard instead."`
@@ -693,9 +695,25 @@ type BlockRaw struct {
 	Hex string `json:"hex" ts_doc:"Hex-encoded block data."`
 }
 
+// SYSCOIN: Request and response types for bounded raw transaction reads.
+// RawTxBatchRequest identifies raw UTXO transactions to read in order.
+type RawTxBatchRequest struct {
+	Txids []string `json:"txids"`
+}
+
+type RawTx struct {
+	Txid string `json:"txid"`
+	Hex  string `json:"hex"`
+}
+
+type RawTxBatchResponse struct {
+	Transactions []RawTx `json:"transactions"`
+}
+
 // BlockbookInfo contains information about the running blockbook instance
 type BlockbookInfo struct {
 	Coin                         string                       `json:"coin" ts_doc:"Coin name, e.g. 'Bitcoin'."`
+	RawTxBatch                   bool                         `json:"rawTxBatch,omitempty" ts_doc:"Supports POST /api/v2/rawtxs for bounded raw transaction reads."` // SYSCOIN
 	Network                      string                       `json:"network" ts_doc:"Network shortcut, e.g. 'BTC'."`
 	Host                         string                       `json:"host" ts_doc:"Hostname of the blockbook instance, e.g. 'backend5'."`
 	Version                      string                       `json:"version" ts_doc:"Running blockbook version, e.g. '0.4.0'."`

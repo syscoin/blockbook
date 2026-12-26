@@ -408,6 +408,7 @@ type CmdGetBlockChainInfo struct {
 type ResGetBlockChainInfo struct {
 	Error  *bchain.RPCError `json:"error"`
 	Result struct {
+		P2MR          json.RawMessage   `json:"p2mr"`
 		Chain         string            `json:"chain"`
 		Blocks        int               `json:"blocks"`
 		Headers       int               `json:"headers"`
@@ -623,6 +624,11 @@ func (b *BitcoinRPC) GetBestBlockHeight() (uint32, error) {
 
 // GetChainInfo returns information about the connected backend
 func (b *BitcoinRPC) GetChainInfo() (*bchain.ChainInfo, error) {
+	return b.GetChainInfoWithExtras(nil)
+}
+
+// GetChainInfoWithExtras lets a coin adapter read its own fields from the same tip snapshot.
+func (b *BitcoinRPC) GetChainInfoWithExtras(attach func(*bchain.ChainInfo, *ResGetBlockChainInfo)) (*bchain.ChainInfo, error) {
 	glog.V(1).Info("rpc: getblockchaininfo")
 
 	resCi := ResGetBlockChainInfo{}
@@ -661,6 +667,9 @@ func (b *BitcoinRPC) GetChainInfo() (*bchain.ChainInfo, error) {
 	}
 	if resCi.Result.Warnings != resNi.Result.Warnings {
 		rv.Warnings += string(resNi.Result.Warnings)
+	}
+	if attach != nil {
+		attach(rv, &resCi)
 	}
 	return rv, nil
 }

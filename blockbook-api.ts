@@ -148,6 +148,8 @@ export interface MultiTokenValue {
     value?: string;
 }
 export interface TokenTransfer {
+    /** Net SPT direction relative to the queried account in accountAssetTransfers. */
+    direction?: 'sent' | 'received';
     /** @deprecated: Use standard instead. */
     type: '' | 'XPUBAddress' | 'ERC20' | 'ERC721' | 'ERC1155' | 'BEP20' | 'BEP721' | 'BEP1155' | 'TRC20' | 'TRC721' | 'TRC1155' | 'SPT';
     standard: '' | 'XPUBAddress' | 'ERC20' | 'ERC721' | 'ERC1155' | 'BEP20' | 'BEP721' | 'BEP1155' | 'TRC20' | 'TRC721' | 'TRC1155' | 'SPT';
@@ -179,7 +181,7 @@ export interface Vout {
     spent?: boolean;
     /** Transaction ID in which this output was spent. */
     spentTxId?: string;
-    /** Index of the input that spent this output. */
+    /** Index of the input that spent this output. Syscoin includes zero when known. */
     spentIndex?: number;
     /** Block height at which this output was spent. */
     spentHeight?: number;
@@ -293,6 +295,16 @@ export interface Tx {
     ethereumSpecific?: EthereumSpecific;
     /** Aliases for addresses involved in this transaction. */
     addressAliases?: {[key: string]: AddressAlias};
+}
+export interface RawTxBatchRequest {
+    txids: string[];
+}
+export interface RawTx {
+    txid: string;
+    hex: string;
+}
+export interface RawTxBatchResponse {
+    transactions: RawTx[];
 }
 export interface FeeStats {
     /** Number of transactions in the given block. */
@@ -599,7 +611,29 @@ export interface BlockRaw {
     /** Hex-encoded block data. */
     hex: string;
 }
+export interface P2MRPaymentInfo {
+    /** Genesis hash of the Syscoin network. */
+    genesisHash: string;
+    /** Height at which the payment rules apply. */
+    nextBlockHeight: number;
+    /** Whether P2MR payment spends are active for this next block. */
+    preparationActive: boolean;
+    /** Syscoin bridge fork height, or zero when disabled. */
+    bridgeActivationHeight?: number;
+    /** Syscoin height corresponding to NEVM execution block one. */
+    nevmStartHeight?: number;
+    /** Whether the next block enforces SHA-256 SHRINCS payment spends. */
+    shrincsPaymentActive?: boolean;
+    /** Recognized active next-block payment signature suite. */
+    paymentSignatureSuite?: string;
+    /** Whether the next block enforces SHRINCS Sentry owner authorization. */
+    shrincsOwnerActive?: boolean;
+    /** Whether the next block requires P2MR for Syscoin bridge payments. */
+    bridgeRequiresP2MR?: boolean;
+}
 export interface BackendInfo {
+    /** Next-block P2MR payment rules reported by Syscoin Core. */
+    p2mr?: P2MRPaymentInfo;
     /** Error message if something went wrong in the backend. */
     error?: string;
     /** Name of the chain - e.g. 'main'. */
@@ -646,6 +680,8 @@ export interface InternalStateColumn {
 export interface BlockbookInfo {
     /** Coin name, e.g. 'Bitcoin'. */
     coin: string;
+    /** Supports POST /api/v2/rawtxs for bounded raw transaction reads. */
+    rawTxBatch?: boolean;
     /** Network shortcut, e.g. 'BTC'. */
     network: string;
     /** Hostname of the blockbook instance, e.g. 'backend5'. */

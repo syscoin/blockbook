@@ -161,6 +161,7 @@ func init() {
 	// SYSCOIN
 	BlockChainFactories["Syscoin"] = sys.NewSyscoinRPC
 	BlockChainFactories["Syscoin Testnet"] = sys.NewSyscoinRPC
+	BlockChainFactories["Syscoin Regtest"] = sys.NewSyscoinRPC
 }
 
 type metricsSetter interface {
@@ -527,6 +528,11 @@ func (c *mempoolWithMetrics) GetTransactions(address string) (v []bchain.Outpoin
 func (c *mempoolWithMetrics) GetAddrDescTransactions(addrDesc bchain.AddressDescriptor) (v []bchain.Outpoint, err error) {
 	defer func(s time.Time) { c.observeRPCLatency("GetMempoolTransactionsForAddrDesc", s, err) }(time.Now())
 	return c.mempool.GetAddrDescTransactions(addrDesc)
+}
+
+func (c *mempoolWithMetrics) GetAddrDescTransactionsBounded(addrDesc bchain.AddressDescriptor, budget *bchain.MempoolOutpointBudget) (v []bchain.Outpoint, err error) {
+	defer func(s time.Time) { c.observeRPCLatency("GetMempoolTransactionsForAddrDesc", s, err) }(time.Now())
+	return c.mempool.GetAddrDescTransactionsBounded(addrDesc, budget)
 }
 
 func (c *mempoolWithMetrics) GetAllEntries() (v bchain.MempoolTxidEntries) {

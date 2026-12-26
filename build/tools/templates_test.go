@@ -709,3 +709,37 @@ func TestApplyBackendAddnodesRejectsCoinWithoutBackend(t *testing.T) {
 		t.Fatalf("expected peers for a coin without a backend to be rejected, got %v", err)
 	}
 }
+
+// SYSCOIN: Core passes this address to managed Sysgeth, which listens on it.
+// Both services must be able to run in the same network namespace.
+func TestSyscoinManagedNEVMEndpoints(t *testing.T) {
+	for _, tc := range []struct {
+		coin, section, endpoint, httpPort, peerPort string
+	}{
+		{"syscoin", "[main]", "tcp://127.0.0.1:38111", "28545", "30303"},
+		{"syscoin_testnet", "[test]", "tcp://127.0.0.1:48111", "18545", "30304"},
+	} {
+		t.Run(tc.coin, func(t *testing.T) {
+			config, err := LoadConfig(filepath.Join("..", "..", "configs"), tc.coin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			templ := template.Must(config.ParseTemplate().ParseFiles(filepath.Join("..", "templates", "backend", "config", "syscoin.conf")))
+			var output bytes.Buffer
+			if err := templ.ExecuteTemplate(&output, "main", config); err != nil {
+				t.Fatal(err)
+			}
+			conf := output.String()
+			_, network, found := strings.Cut(conf, tc.section+"\n")
+			if !found || strings.Count(conf, "\nzmqpubnevm=") != 1 ||
+				!strings.Contains(network, "\nzmqpubnevm="+tc.endpoint+"\n") {
+				t.Errorf("expected one managed NEVM endpoint %s in %s", tc.endpoint, tc.section)
+			}
+			for option, value := range map[string]string{"--http.port": tc.httpPort, "--port": tc.peerPort} {
+				if !strings.Contains(network, "gethcommandline="+option+"\ngethcommandline="+value+"\n") {
+					t.Errorf("missing managed Sysgeth option %s %s", option, value)
+				}
+			}
+		})
+	}
+}

@@ -3,6 +3,8 @@ package bchain
 import (
 	"context"
 	"encoding/binary"
+	"errors"
+	"sync"
 	"time"
 
 	"github.com/golang/glog"
@@ -18,12 +20,13 @@ type SubscriptionTopics struct {
 
 // MQ is message queue listener handle
 type MQ struct {
-	context   *zmq.Context
-	socket    *zmq.Socket
-	isRunning bool
-	finished  chan error
-	binding   string
-	subs      SubscriptionTopics
+	context    *zmq.Context
+	socket     *zmq.Socket
+	subs       SubscriptionTopics
+	stopOnce   sync.Once
+	terminated chan error
+	finished   chan struct{}
+	err        error
 }
 
 type CurveConfig struct {
@@ -46,15 +49,22 @@ const (
 
 // NewMQ creates new Bitcoind ZeroMQ listener
 // callback function receives messages
-func NewMQ(binding string, curve *CurveConfig, callback func(NotificationType), subs SubscriptionTopics) (*MQ, error) {
-	context, err := zmq.NewContext()
+func NewMQ(binding string, curve *CurveConfig, callback func(NotificationType), subs SubscriptionTopics) (mq *MQ, err error) {
+	ctx, err := zmq.NewContext()
 	if err != nil {
 		return nil, err
 	}
-	socket, err := context.NewSocket(zmq.SUB)
+	socket, err := ctx.NewSocket(zmq.SUB)
 	if err != nil {
+		_ = ctx.Term()
 		return nil, err
 	}
+	defer func() {
+		if mq == nil {
+			_ = socket.Close()
+			_ = ctx.Term()
+		}
+	}()
 	if subs.BlockSubscribe != "" {
 		if err := socket.SetSubscribe(subs.BlockSubscribe); err != nil {
 			return nil, err
@@ -100,26 +110,39 @@ func NewMQ(binding string, curve *CurveConfig, callback func(NotificationType), 
 		return nil, err
 	}
 	glog.Info("MQ listening to ", binding)
-	mq := &MQ{context, socket, true, make(chan error), binding, subs}
+	mq = &MQ{
+		context: ctx, socket: socket, subs: subs,
+		terminated: make(chan error), finished: make(chan struct{}),
+	}
 	go mq.run(callback)
 	return mq, nil
+}
+
+// SYSCOIN: terminating the private context interrupts Recv and waits for socket close.
+// Only the receive loop may touch the socket after startup.
+func (mq *MQ) stop() {
+	mq.stopOnce.Do(func() {
+		go func() { mq.terminated <- mq.context.Term() }()
+	})
 }
 
 func (mq *MQ) run(callback func(NotificationType)) {
 	defer func() {
 		if r := recover(); r != nil {
 			glog.Error("MQ loop recovered from ", r)
+			mq.err = errors.New("MQ listener stopped unexpectedly")
 		}
-		mq.isRunning = false
+		mq.stop()
+		closeErr := mq.socket.Close()
+		mq.err = errors.Join(mq.err, closeErr, <-mq.terminated)
 		glog.Info("MQ loop terminated")
-		mq.finished <- nil
+		close(mq.finished)
 	}()
-	mq.isRunning = true
 	repeatedError := false
 	for {
 		msg, err := mq.socket.RecvMessageBytes(0)
 		if err != nil {
-			if zmq.AsErrno(err) == zmq.Errno(zmq.ETERM) || err.Error() == "Socket is closed" {
+			if zmq.AsErrno(err) == zmq.Errno(zmq.ETERM) {
 				break
 			}
 			// suppress logging of error for the first time
@@ -158,47 +181,21 @@ func (mq *MQ) run(callback func(NotificationType)) {
 	}
 }
 
-// Shutdown stops listening to the ZeroMQ and closes the connection
+// Shutdown stops the listener. A caller timeout does not interrupt cleanup.
 func (mq *MQ) Shutdown(ctx context.Context) error {
-	glog.Info("MQ server shutdown")
-	if mq.isRunning {
-		go func() {
-			// if errors in the closing sequence, let it close ungracefully
-			if mq.subs.BlockSubscribe != "" {
-				if err := mq.socket.SetUnsubscribe(mq.subs.BlockSubscribe); err != nil {
-					mq.finished <- err
-					return
-				}
-			}
-			if mq.subs.TxSubscribe != "" {
-				if err := mq.socket.SetUnsubscribe(mq.subs.TxSubscribe); err != nil {
-					mq.finished <- err
-					return
-				}
-			}
-			if err := mq.socket.Unbind(mq.binding); err != nil {
-				mq.finished <- err
-				return
-			}
-			if err := mq.socket.Close(); err != nil {
-				mq.finished <- err
-				return
-			}
-			if err := mq.context.Term(); err != nil {
-				mq.finished <- err
-				return
-			}
-		}()
-		var err error
-		select {
-		case <-ctx.Done():
-			err = ctx.Err()
-		case err = <-mq.finished:
-		}
-		if err != nil {
-			return err
-		}
+	if mq.finished == nil {
+		return nil
 	}
-	glog.Info("MQ server shutdown finished")
-	return nil
+	select {
+	case <-mq.finished:
+		return mq.err
+	default:
+	}
+	mq.stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-mq.finished:
+		return mq.err
+	}
 }

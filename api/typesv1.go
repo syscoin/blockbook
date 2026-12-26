@@ -44,7 +44,7 @@ type VoutV1 struct {
 	ScriptPubKey ScriptPubKeyV1 `json:"scriptPubKey"`
 	Spent        bool           `json:"spent"`
 	SpentTxID    string         `json:"spentTxId,omitempty"`
-	SpentIndex   int            `json:"spentIndex,omitempty"`
+	SpentIndex   *int           `json:"spentIndex,omitempty"`
 	SpentHeight  int            `json:"spentHeight,omitempty"`
 }
 

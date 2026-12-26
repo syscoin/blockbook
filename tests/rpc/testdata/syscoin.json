@@ -14,6 +14,13 @@
       "time": 1579614501,
       "locktime": 338554,
       "version": 2,
+      "vsize": 144,
+      "coinSpecificData": {
+        "vout": [
+          {"scriptPubKey": {"address": "SUBbe8vb7ng9CxZE9J3hma2CCkBh5VBHrv"}},
+          {"scriptPubKey": {"address": "sys1q22ymnk9qegqmv7kasqmgcxd20qjw5mgvgs3jve"}}
+        ]
+      },
       "vin": [
         {
             "txid": "4a6d9b8a4e56509aa905b0d6eb1a7de423abd1ae5865c5bda5b847bb4d56aa88",
@@ -32,10 +39,7 @@
               "asm": "OP_DUP OP_HASH160 4b92dbc7787cc53b5aa02bc026bd27c5dd5b1d93 OP_EQUALVERIFY OP_CHECKSIG",
               "hex": "76a9144b92dbc7787cc53b5aa02bc026bd27c5dd5b1d9388ac",
               "reqSigs": 1,
-              "type": "pubkeyhash",
-              "addresses": [
-                "SUBbe8vb7ng9CxZE9J3hma2CCkBh5VBHrv"
-              ]
+              "type": "pubkeyhash"
           }
         },
         {
@@ -45,10 +49,7 @@
               "asm": "0 5289b9d8a0ca01b67add80368c19aa7824ea6d0c",
               "hex": "00145289b9d8a0ca01b67add80368c19aa7824ea6d0c",
               "reqSigs": 1,
-              "type": "witness_v0_keyhash",
-              "addresses": [
-                "sys1q22ymnk9qegqmv7kasqmgcxd20qjw5mgvgs3jve"
-              ]
+              "type": "witness_v0_keyhash"
           }
         }
       ]
