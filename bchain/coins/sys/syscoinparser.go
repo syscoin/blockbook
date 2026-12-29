@@ -2,6 +2,7 @@ package syscoin
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"math/big"
@@ -89,7 +90,7 @@ func (p *SyscoinParser) SupportsSyscoinAssets() bool {
 	return true
 }
 
-// matches max data carrier for systx
+// Address indexing is bounded separately from allocation carrier decoding.
 func (p *SyscoinParser) GetMaxAddrLength() int {
 	return maxAddrDescLen
 }
@@ -268,53 +269,79 @@ func (p *SyscoinParser) IsSyscoinTx(nVersion int32, nHeight uint32) bool {
 	return p.IsAssetAllocationTx(nVersion) || p.IsSyscoinMintTx(nVersion)
 }
 
-// TryGetOPReturn tries to process OP_RETURN script and return data
-func (p *SyscoinParser) TryGetOPReturn(script []byte) []byte {
-	if len(script) > 1 && script[0] == txscript.OP_RETURN {
-		// trying 3 variants of OP_RETURN data
-		// 1) OP_RETURN <datalen> <data>
-		// 2) OP_RETURN OP_PUSHDATA1 <datalen in 1 byte> <data>
-		// 3) OP_RETURN OP_PUSHDATA2 <datalen in 2 bytes> <data>
-		op := script[1]
-		var data []byte
-		if op < txscript.OP_PUSHDATA1 {
-			if len(script) < 2+int(op) {
-				return nil
-			}
-			data = script[2:]
-		} else if op == txscript.OP_PUSHDATA1 {
-			if len(script) < 3 || len(script) < 3+int(script[2]) {
-				return nil
-			}
-			data = script[3:]
-		} else if op == txscript.OP_PUSHDATA2 {
-			if len(script) < 4 {
-				return nil
-			}
-			pushLen := int(script[2]) | int(script[3])<<8
-			if len(script) < 4+pushLen {
-				return nil
-			}
-			data = script[4:]
-		}
-		return data
+// SYSCOIN: mirror CScript::GetOp without allocating from an untrusted push
+// length or applying the 10KB execution limit to already-mined data scripts.
+func readSyscoinScriptOp(script []byte) (data, remaining []byte, ok bool) {
+	if len(script) == 0 {
+		return nil, nil, false
 	}
-	return nil
+	op := script[0]
+	script = script[1:]
+	var size uint64
+	switch op {
+	case txscript.OP_PUSHDATA1:
+		if len(script) < 1 {
+			return nil, nil, false
+		}
+		size, script = uint64(script[0]), script[1:]
+	case txscript.OP_PUSHDATA2:
+		if len(script) < 2 {
+			return nil, nil, false
+		}
+		size, script = uint64(binary.LittleEndian.Uint16(script)), script[2:]
+	case txscript.OP_PUSHDATA4:
+		if len(script) < 4 {
+			return nil, nil, false
+		}
+		size, script = uint64(binary.LittleEndian.Uint32(script)), script[4:]
+	default:
+		if op > txscript.OP_PUSHDATA4 {
+			return nil, script, true
+		}
+		size = uint64(op)
+	}
+	if size > uint64(len(script)) {
+		return nil, nil, false
+	}
+	return script[:int(size)], script[int(size):], true
+}
+
+// TryGetOPReturn returns the allocation element consumed by Core's GetSyscoinData.
+func (p *SyscoinParser) TryGetOPReturn(script []byte) []byte {
+	if len(script) == 0 || script[0] != txscript.OP_RETURN {
+		return nil
+	}
+	data, remaining, ok := readSyscoinScriptOp(script[1:])
+	if !ok {
+		return nil
+	}
+	if len(data) >= 36 && bytes.Equal(data[:4], []byte{0xaa, 0x21, 0xa9, 0xed}) {
+		data, remaining, ok = readSyscoinScriptOp(remaining)
+		if !ok {
+			return nil
+		}
+	}
+	// The historical reader rejects another complete opcode, but terminates
+	// on an incomplete push. Never include that suffix in the asset payload.
+	if _, _, ok := readSyscoinScriptOp(remaining); ok {
+		return nil
+	}
+	return data
 }
 
 func (p *SyscoinParser) GetAllocationFromTx(tx *bchain.Tx) (*bchain.AssetAllocation, []byte, error) {
-	var addrDesc bchain.AddressDescriptor
-	var err error
 	for _, output := range tx.Vout {
-		addrDesc, err = p.GetAddrDescFromVout(&output)
-		if err != nil || len(addrDesc) == 0 || len(addrDesc) > maxAddrDescLen {
-			continue
+		addrDesc, err := p.GetAddrDescFromVout(&output)
+		if err != nil {
+			return nil, nil, err
 		}
-		if addrDesc[0] == txscript.OP_RETURN {
-			break
+		// SYSCOIN: Core selects the first IsUnspendable output. Carrier
+		// recognition must not inherit the separate address-indexing limit.
+		if len(addrDesc) > txscript.MaxScriptSize || (len(addrDesc) > 0 && addrDesc[0] == txscript.OP_RETURN) {
+			return p.GetAssetAllocationFromDesc(&addrDesc, tx.Version)
 		}
 	}
-	return p.GetAssetAllocationFromDesc(&addrDesc, tx.Version)
+	return nil, nil, errors.New("asset allocation data output missing")
 }
 func (p *SyscoinParser) GetSPTDataFromDesc(addrDesc *bchain.AddressDescriptor) ([]byte, error) {
 	script, err := p.GetScriptFromAddrDesc(*addrDesc)
